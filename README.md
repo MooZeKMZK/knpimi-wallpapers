@@ -21,43 +21,65 @@ Supports **Wayland** (`wlr-layer-shell`: COSMIC, Hyprland, Sway, River, Niri, et
 
 Requirements: Rust toolchain, `libEGL`, `libGLESv2`, `libwayland-client`, `libwayland-egl`, `libX11`.
 
+Use the single-package installer at the repository root to build and install the `swirl-wallpaper` binary (with built-in `set` and `show` subcommands), `systemd --user` service unit, and default config (without overwriting an existing `config.toml`):
+
+```bash
+./install.sh
+systemctl --user daemon-reload
+systemctl --user enable --now swirl-wallpaper
+```
+
+Installer options:
+
+- `--prefix <DIR>` — install binary to `<DIR>/bin/swirl-wallpaper` (default: `$HOME/.local`)
+- `--config-dir <DIR>` — config directory (default: `${XDG_CONFIG_HOME:-$HOME/.config}/swirl-wallpaper`)
+- `--systemd-dir <DIR>` — user unit directory (default: `$HOME/.config/systemd/user`)
+- `--no-build` — skip `cargo build --release` and install an already built binary
+- `--uninstall` — remove the installed binary and systemd unit while preserving `config.toml`
+
+Manual build (if you prefer not to use `./install.sh`):
+
 ```bash
 cd linux-runner
 cargo build --release
 install -Dm755 target/release/swirl-wallpaper ~/.local/bin/swirl-wallpaper
 ```
 
-### Configuration & Live Reload (`SIGHUP`)
+### Changing Settings Live (`swirl-wallpaper set` & `show`)
 
-Copy the example config to `$XDG_CONFIG_HOME/swirl-wallpaper/config.toml` (default `~/.config/swirl-wallpaper/config.toml`):
-
-```bash
-mkdir -p ~/.config/swirl-wallpaper
-cp linux-runner/config.example.toml ~/.config/swirl-wallpaper/config.toml
-```
-
-Edit settings (preset, brand, `pl`/`en` language, layout, position, scale, opacity, `logo_pixelated`, `pixel_size`, `max_dim`, `speed`, `orb_enabled`, `fps_mode`) and reload live without restarting:
+The single `swirl-wallpaper` binary includes `set` and `show` subcommands to update `$XDG_CONFIG_HOME/swirl-wallpaper/config.toml` (default `~/.config/swirl-wallpaper/config.toml`) atomically and live-reload a running wallpaper daemon via `SIGHUP`:
 
 ```bash
-pkill -HUP swirl-wallpaper
-# or with systemd:
-systemctl --user reload swirl-wallpaper
+# Switch preset and language live (only explicitly passed keys change)
+swirl-wallpaper set --preset cybersec --lang en
+
+# Toggle pixelated logo mode or disable/re-enable the pointer orb
+swirl-wallpaper set --pixelated --no-orb
+swirl-wallpaper set --no-pixelated --orb
+
+# Custom colors, positioning, and static FPS
+swirl-wallpaper set --preset custom --color-from "#9f64a6" --color-to "#102a4c" --position bottom_right --fps 30
+
+# Reset all settings back to defaults (optionally applying overrides right away)
+swirl-wallpaper set --reset --preset oled_dark
+
+# Save without reloading a running daemon (or target a custom config path)
+swirl-wallpaper set --config /path/to/config.toml --preset webdev --no-reload
+
+# Print the current effective TOML configuration
+swirl-wallpaper show
 ```
 
-Malformed TOML or invalid hex colors during reload keep the previous valid configuration running with a clear stderr warning.
+Run `swirl-wallpaper set --help` to see all supported flags (`--preset`, `--color-from`, `--color-to`, `--brand`, `--lang`, `--layout`, `--position`, `--scale`, `--opacity`, `--pixelated`/`--no-pixelated`, `--pixel-size`, `--max-dim`, `--speed`, `--orb`/`--no-orb`, `--fps`, `--backend`, `--reset`, `--no-reload`, `--config`).
+
+Invalid hex colors exit non-zero without touching the existing config file, and out-of-range numbers clamp cleanly with stderr warnings. `swirl-wallpaper set` verifies the daemon PID file (`$XDG_RUNTIME_DIR/swirl-wallpaper.pid`, fallback `/tmp/swirl-wallpaper-<uid>.pid`) against `/proc/<pid>` before sending `SIGHUP`, so it never signals an unrelated process.
+
+You can also edit `config.toml` directly and send `SIGHUP` manually (`systemctl --user reload swirl-wallpaper` or `pkill -HUP swirl-wallpaper`). Malformed TOML or invalid hex colors during reload keep the previous valid configuration running with a clear stderr warning.
 
 ### Frame Rate Modes (`fps_mode`)
 
 - **`auto` (default):** `15` FPS idle → ramps to `60` FPS on AC power or `30` FPS on battery (`/sys/class/power_supply/*/status`, AC fallback on desktops) on pointer motion, holds for `1.5 s` before stepping back to `15` FPS → pauses to `0` FPS when occluded/invisible.
 - **`15` / `30` / `60`:** Static locked cadence while still pausing cleanly to `0` FPS when occluded.
-
-### Autostart with `systemd --user`
-
-```bash
-install -Dm644 linux-runner/systemd/swirl-wallpaper.service ~/.config/systemd/user/swirl-wallpaper.service
-systemctl --user daemon-reload
-systemctl --user enable --now swirl-wallpaper
-```
 
 ### Windowed Preview & Headless Rendering
 
@@ -103,6 +125,7 @@ shaders/atlas_layout.json  Generated atlas slot UVs and intrinsic aspect ratios
 tools/                     Atlas builder, dual-target shader emitter, WE validator + tests
 wallpaper-engine/          Complete Wallpaper Engine Scene (Windows & Android 17)
 linux-runner/              Native Rust Wayland/X11/GLES3 runner + tests + systemd unit
+install.sh                 Single-package Linux installer / uninstaller
 ```
 
 Regenerate assets/shaders and run the full test suite:

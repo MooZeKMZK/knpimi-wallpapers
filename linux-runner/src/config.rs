@@ -2,9 +2,12 @@ use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::env;
 use std::fmt;
-use std::fs;
-use std::io;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static SAVE_TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 pub const DEFAULT_COLOR_FROM: &str = "#9f64a6";
 pub const DEFAULT_COLOR_TO: &str = "#2e64ae";
@@ -84,6 +87,19 @@ pub enum PalettePreset {
     Custom,
 }
 
+impl PalettePreset {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PalettePreset::Knpimi => "knpimi",
+            PalettePreset::Webdev => "webdev",
+            PalettePreset::DataAi => "data_ai",
+            PalettePreset::Cybersec => "cybersec",
+            PalettePreset::OledDark => "oled_dark",
+            PalettePreset::Custom => "custom",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LogoBrandSetting {
@@ -100,6 +116,19 @@ pub enum LogoBrandSetting {
     Cybersec,
     #[serde(alias = "None", alias = "NONE")]
     None,
+}
+
+impl LogoBrandSetting {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LogoBrandSetting::Auto => "auto",
+            LogoBrandSetting::Knpimi => "knpimi",
+            LogoBrandSetting::Webdev => "webdev",
+            LogoBrandSetting::DataAi => "data_ai",
+            LogoBrandSetting::Cybersec => "cybersec",
+            LogoBrandSetting::None => "none",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,6 +161,15 @@ pub enum LogoLanguage {
     En,
 }
 
+impl LogoLanguage {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LogoLanguage::Pl => "pl",
+            LogoLanguage::En => "en",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LogoLayout {
@@ -142,6 +180,16 @@ pub enum LogoLayout {
     Horizontal,
     #[serde(alias = "Sygnet", alias = "SYGNET")]
     Sygnet,
+}
+
+impl LogoLayout {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LogoLayout::Auto => "auto",
+            LogoLayout::Horizontal => "horizontal",
+            LogoLayout::Sygnet => "sygnet",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -161,6 +209,16 @@ pub enum LogoPosition {
 }
 
 impl LogoPosition {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LogoPosition::Center => "center",
+            LogoPosition::BottomRight => "bottom_right",
+            LogoPosition::BottomLeft => "bottom_left",
+            LogoPosition::TopRight => "top_right",
+            LogoPosition::TopLeft => "top_left",
+        }
+    }
+
     /// Maps position to shader uniform `u_logo_position` (`0..=4`).
     pub fn as_uniform(&self) -> i32 {
         match self {
@@ -182,15 +240,20 @@ pub enum FpsMode {
     Fps60,
 }
 
-impl Serialize for FpsMode {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let s = match self {
+impl FpsMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
             FpsMode::Auto => "auto",
             FpsMode::Fps15 => "15",
             FpsMode::Fps30 => "30",
             FpsMode::Fps60 => "60",
-        };
-        serializer.serialize_str(s)
+        }
+    }
+}
+
+impl Serialize for FpsMode {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
     }
 }
 
@@ -248,6 +311,16 @@ pub enum BackendChoice {
     Wayland,
     #[serde(alias = "X11")]
     X11,
+}
+
+impl BackendChoice {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BackendChoice::Auto => "auto",
+            BackendChoice::Wayland => "wayland",
+            BackendChoice::X11 => "x11",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -364,6 +437,46 @@ fn clamp_u32_with_warning(
     }
 }
 
+fn format_toml_f32(v: f32) -> String {
+    if v.is_nan() {
+        return "nan".to_string();
+    }
+    if v.is_infinite() {
+        return if v.is_sign_positive() {
+            "inf".to_string()
+        } else {
+            "-inf".to_string()
+        };
+    }
+    let s = format!("{v}");
+    if s.contains('.') || s.contains('e') || s.contains('E') {
+        s
+    } else {
+        format!("{s}.0")
+    }
+}
+
+fn create_unique_temp_file(parent: &Path, file_name: &str) -> io::Result<(fs::File, PathBuf)> {
+    let pid = std::process::id();
+    for _ in 0..100 {
+        let seq = SAVE_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let tmp_path = parent.join(format!(".{file_name}.tmp.{pid}.{seq}"));
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)
+        {
+            Ok(file) => return Ok((file, tmp_path)),
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "failed to create unique temporary config file",
+    ))
+}
+
 impl Config {
     pub fn from_toml_str(s: &str) -> Result<(Config, Vec<String>), ConfigError> {
         let mut cfg: Config =
@@ -374,6 +487,92 @@ impl Config {
 
         let warnings = cfg.clamp_and_warn();
         Ok((cfg, warnings))
+    }
+
+    /// Serializes this configuration into clean, deterministic TOML that round-trips cleanly.
+    pub fn to_toml_string(&self) -> String {
+        let color_from = toml::Value::String(self.color_from.clone()).to_string();
+        let color_to = toml::Value::String(self.color_to.clone()).to_string();
+        format!(
+            concat!(
+                "palette_preset = \"{}\"\n",
+                "color_from = {}\n",
+                "color_to = {}\n",
+                "logo_brand = \"{}\"\n",
+                "logo_language = \"{}\"\n",
+                "logo_layout = \"{}\"\n",
+                "logo_position = \"{}\"\n",
+                "logo_scale = {}\n",
+                "logo_opacity = {}\n",
+                "logo_pixelated = {}\n",
+                "pixel_size = {}\n",
+                "max_dim = {}\n",
+                "orb_enabled = {}\n",
+                "speed = {}\n",
+                "fps_mode = \"{}\"\n",
+                "backend = \"{}\"\n",
+            ),
+            self.palette_preset.as_str(),
+            color_from,
+            color_to,
+            self.logo_brand.as_str(),
+            self.logo_language.as_str(),
+            self.logo_layout.as_str(),
+            self.logo_position.as_str(),
+            format_toml_f32(self.logo_scale),
+            format_toml_f32(self.logo_opacity),
+            self.logo_pixelated,
+            self.pixel_size,
+            self.max_dim,
+            self.orb_enabled,
+            format_toml_f32(self.speed),
+            self.fps_mode.as_str(),
+            self.backend.as_str(),
+        )
+    }
+
+    /// Atomically writes this configuration to `path`: creates parent directories, writes to a
+    /// unique temp file in the same directory, fsyncs, and atomically renames into place so a
+    /// running daemon never observes a partially written file.
+    pub fn save_atomic(&self, path: &Path) -> io::Result<()> {
+        let parent = match path.parent() {
+            Some(p) if !p.as_os_str().is_empty() => p,
+            _ => Path::new("."),
+        };
+        fs::create_dir_all(parent)?;
+
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("config.toml");
+        let existing_perms = fs::metadata(path).ok().map(|m| m.permissions());
+        let (mut file, tmp_path) = create_unique_temp_file(parent, file_name)?;
+
+        let toml_text = self.to_toml_string();
+        let write_res = (|| -> io::Result<()> {
+            if let Some(perms) = existing_perms {
+                let _ = fs::set_permissions(&tmp_path, perms);
+            }
+            file.write_all(toml_text.as_bytes())?;
+            file.sync_all()?;
+            Ok(())
+        })();
+        drop(file);
+
+        if let Err(err) = write_res {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(err);
+        }
+
+        if let Err(err) = fs::rename(&tmp_path, path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(err);
+        }
+
+        if let Ok(dir) = fs::File::open(parent) {
+            let _ = dir.sync_all();
+        }
+        Ok(())
     }
 
     /// Clamps numeric fields to valid ranges and returns human-readable warnings.
@@ -854,5 +1053,93 @@ mod tests {
         let (cfg, warnings) = Config::from_toml_str(example).expect("example TOML should parse");
         assert!(warnings.is_empty(), "unexpected warnings: {warnings:?}");
         assert_eq!(cfg, Config::default());
+    }
+
+    #[test]
+    fn test_to_toml_string_round_trip() {
+        let def = Config::default();
+        let def_toml = def.to_toml_string();
+        assert!(
+            def_toml.contains("logo_scale = 0.38\n"),
+            "expected clean float formatting:\n{def_toml}"
+        );
+        assert!(
+            def_toml.contains("logo_opacity = 1.0\n"),
+            "expected clean float formatting:\n{def_toml}"
+        );
+        assert!(
+            def_toml.contains("speed = 1.0\n"),
+            "expected clean float formatting:\n{def_toml}"
+        );
+        let (parsed_def, def_warns) =
+            Config::from_toml_str(&def_toml).expect("default to_toml_string should parse");
+        assert!(def_warns.is_empty(), "unexpected warnings: {def_warns:?}");
+        assert_eq!(parsed_def, def);
+
+        let custom = Config {
+            palette_preset: PalettePreset::Custom,
+            color_from: "#12ab34".to_string(),
+            color_to: "#fedcba".to_string(),
+            logo_brand: LogoBrandSetting::Cybersec,
+            logo_language: LogoLanguage::En,
+            logo_layout: LogoLayout::Sygnet,
+            logo_position: LogoPosition::TopLeft,
+            logo_scale: 0.55,
+            logo_opacity: 0.75,
+            logo_pixelated: true,
+            pixel_size: 8,
+            max_dim: 480,
+            orb_enabled: false,
+            speed: 1.5,
+            fps_mode: FpsMode::Fps30,
+            backend: BackendChoice::Wayland,
+        };
+        let custom_toml = custom.to_toml_string();
+        let (parsed_custom, custom_warns) =
+            Config::from_toml_str(&custom_toml).expect("custom to_toml_string should parse");
+        assert!(
+            custom_warns.is_empty(),
+            "unexpected warnings: {custom_warns:?}"
+        );
+        assert_eq!(parsed_custom, custom);
+    }
+
+    #[test]
+    fn test_save_atomic_creates_parents_and_leaves_no_temp_files() {
+        let dir = TempDir::new().expect("tempdir");
+        let path = dir.path().join("nested").join("dir").join("config.toml");
+
+        let first = Config {
+            palette_preset: PalettePreset::Webdev,
+            logo_language: LogoLanguage::En,
+            pixel_size: 6,
+            ..Default::default()
+        };
+        first.save_atomic(&path).expect("save_atomic initial");
+        assert!(path.exists());
+
+        let (loaded, warns) = Config::load_or_default(&path);
+        assert!(warns.is_empty());
+        assert_eq!(loaded, first);
+
+        // Overwrite atomically and confirm no temporary files remain.
+        let second = Config {
+            palette_preset: PalettePreset::OledDark,
+            orb_enabled: false,
+            logo_pixelated: true,
+            fps_mode: FpsMode::Fps60,
+            ..Default::default()
+        };
+        second.save_atomic(&path).expect("save_atomic overwrite");
+        let (loaded2, warns2) = Config::load_or_default(&path);
+        assert!(warns2.is_empty());
+        assert_eq!(loaded2, second);
+
+        let entries: Vec<_> = fs::read_dir(path.parent().expect("parent"))
+            .expect("read_dir")
+            .map(|e| e.expect("entry").file_name())
+            .collect();
+        assert_eq!(entries.len(), 1, "no stray temp files allowed: {entries:?}");
+        assert_eq!(entries[0], "config.toml");
     }
 }

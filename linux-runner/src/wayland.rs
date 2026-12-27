@@ -1,6 +1,7 @@
 use crate::config::Config;
 use crate::fps::{FpsController, PointerState};
 use crate::gl_renderer::{GlRenderer, RenderParams};
+use crate::pid::PidFile;
 use crate::power::{read_power_source, PowerSource};
 use crate::signals::SignalWatcher;
 use khronos_egl as egl;
@@ -656,6 +657,7 @@ pub fn run_wayland(config_path: Option<PathBuf>, initial: Config) -> Result<(), 
     let qh = event_queue.handle();
     let _registry = display.get_registry(&qh, ());
 
+    let config_path = config_path.or_else(Config::default_config_path);
     let signals = SignalWatcher::install()?;
     let mut config = initial;
     let mut app = WaylandApp {
@@ -689,6 +691,15 @@ pub fn run_wayland(config_path: Option<PathBuf>, initial: Config) -> Result<(), 
         .roundtrip(&mut app)
         .map_err(|e| format!("Wayland configure roundtrip failed: {e}"))?;
 
+    // Write daemon PID file only after Wayland init and SIGHUP signal handler are ready.
+    let _pid_file = match PidFile::create_default() {
+        Ok(guard) => Some(guard),
+        Err(err) => {
+            eprintln!("swirl-wallpaper: warning: failed to write PID file: {err}");
+            None
+        }
+    };
+
     let mut power_source: PowerSource = read_power_source();
     let mut last_power_check = Instant::now();
     let mut last_frame_time = Instant::now();
@@ -703,6 +714,9 @@ pub fn run_wayland(config_path: Option<PathBuf>, initial: Config) -> Result<(), 
                 }
                 config = reloaded;
                 app.fps_ctrl.set_mode(config.fps_mode);
+                if !config.orb_enabled {
+                    app.pointer_state.reset_pointer();
+                }
                 for out in app.outputs.values_mut() {
                     out.needs_redraw = true;
                 }

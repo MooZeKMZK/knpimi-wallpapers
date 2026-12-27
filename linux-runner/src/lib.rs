@@ -2,6 +2,7 @@ pub mod config;
 pub mod fps;
 pub mod gl_renderer;
 pub mod headless;
+pub mod pid;
 pub mod power;
 pub mod preview;
 pub mod wayland;

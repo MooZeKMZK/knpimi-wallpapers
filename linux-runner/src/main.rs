@@ -1,11 +1,14 @@
-use clap::{Parser, ValueEnum};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::env;
+use std::fs;
+use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use swirl_wallpaper::config::{
     parse_hex_color, BackendChoice, Config, FpsMode, LogoBrandSetting, LogoLanguage, LogoLayout,
     LogoPosition, PalettePreset,
 };
+use swirl_wallpaper::pid::{self, ReloadStatus};
 use swirl_wallpaper::{headless, preview, wayland, x11};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -159,6 +162,108 @@ impl From<CliPosition> for LogoPosition {
     }
 }
 
+#[derive(Debug, Subcommand)]
+enum Commands {
+    /// Update saved configuration and live-reload a running swirl-wallpaper daemon
+    Set(SetArgs),
+    /// Print the current effective TOML configuration
+    Show(ShowArgs),
+}
+
+#[derive(Debug, Args)]
+struct SetArgs {
+    /// Path to TOML configuration file (defaults to $XDG_CONFIG_HOME/swirl-wallpaper/config.toml)
+    #[arg(long)]
+    config: Option<PathBuf>,
+
+    /// Color palette preset
+    #[arg(long, value_enum)]
+    preset: Option<CliPreset>,
+
+    /// Custom swirl highlight hex color (#rrggbb) when --preset custom
+    #[arg(long)]
+    color_from: Option<String>,
+
+    /// Custom base background hex color (#rrggbb) when --preset custom
+    #[arg(long)]
+    color_to: Option<String>,
+
+    /// Club / section logo branding (auto matches preset, KNPiMI fallback on oled_dark/custom)
+    #[arg(long, value_enum)]
+    brand: Option<CliBrand>,
+
+    /// Horizontal logo language (pl or en)
+    #[arg(long, value_enum)]
+    lang: Option<CliLang>,
+
+    /// Responsive logo layout override (auto, horizontal, sygnet)
+    #[arg(long, value_enum)]
+    layout: Option<CliLayout>,
+
+    /// Logo anchor position
+    #[arg(long, value_enum)]
+    position: Option<CliPosition>,
+
+    /// Logo size scale (0.15..=0.75)
+    #[arg(long, allow_negative_numbers = true)]
+    scale: Option<f32>,
+
+    /// Logo opacity (0.1..=1.0)
+    #[arg(long, allow_negative_numbers = true)]
+    opacity: Option<f32>,
+
+    /// Snap logo sampling to the swirl virtual pixel grid
+    #[arg(long, conflicts_with = "no_pixelated")]
+    pixelated: bool,
+
+    /// Disable pixelated logo sampling (use crisp anti-aliased logo)
+    #[arg(long, conflicts_with = "pixelated")]
+    no_pixelated: bool,
+
+    /// Virtual pixel block size (1..=12)
+    #[arg(long)]
+    pixel_size: Option<u32>,
+
+    /// Maximum virtual resolution dimension (160..=1080)
+    #[arg(long)]
+    max_dim: Option<u32>,
+
+    /// Animation speed multiplier (0.25..=2.0)
+    #[arg(long, allow_negative_numbers = true)]
+    speed: Option<f32>,
+
+    /// Enable pointer-following Gaussian orb
+    #[arg(long, conflicts_with = "no_orb")]
+    orb: bool,
+
+    /// Disable pointer-following Gaussian orb
+    #[arg(long, conflicts_with = "orb")]
+    no_orb: bool,
+
+    /// Frame rate mode (auto, 15, 30, 60)
+    #[arg(long, value_enum)]
+    fps: Option<CliFps>,
+
+    /// Display backend (auto, wayland, x11)
+    #[arg(long, value_enum)]
+    backend: Option<CliBackend>,
+
+    /// Reset all settings to defaults before applying flags
+    #[arg(long)]
+    reset: bool,
+
+    /// Save config without sending SIGHUP to a running wallpaper daemon
+    #[arg(long)]
+    no_reload: bool,
+}
+
+#[derive(Debug, Args)]
+struct ShowArgs {
+    /// Path to TOML configuration file (defaults to $XDG_CONFIG_HOME/swirl-wallpaper/config.toml)
+    #[arg(long)]
+    config: Option<PathBuf>,
+}
+
 #[derive(Debug, Parser)]
 #[command(
     name = "swirl-wallpaper",
@@ -166,6 +271,9 @@ impl From<CliPosition> for LogoPosition {
     about = "Universal dithered swirl animated wallpaper native Linux runner"
 )]
 struct Cli {
+    #[command(subcommand)]
+    command: Option<Commands>,
+
     /// Path to TOML configuration file (defaults to $XDG_CONFIG_HOME/swirl-wallpaper/config.toml)
     #[arg(long)]
     config: Option<PathBuf>,
@@ -271,10 +379,8 @@ fn parse_size(s: &str) -> Result<(u32, u32), String> {
     Ok((width, height))
 }
 
-fn run(cli: Cli) -> Result<(), String> {
-    let (width, height) = parse_size(&cli.size)?;
-
-    let (config_path, mut config) = match cli.config {
+fn load_effective_config(explicit_path: Option<PathBuf>) -> (Option<PathBuf>, Config) {
+    match explicit_path {
         Some(path) => {
             if !path.exists() {
                 eprintln!(
@@ -300,7 +406,158 @@ fn run(cli: Cli) -> Result<(), String> {
             }
             None => (None, Config::default()),
         },
+    }
+}
+
+fn run_set(args: SetArgs, fallback_config: Option<PathBuf>) -> Result<(), String> {
+    // Validate hex colors up front so invalid input never mutates or creates the config file.
+    if let Some(ref hex) = args.color_from {
+        parse_hex_color(hex, "color_from").map_err(|e| e.to_string())?;
+    }
+    if let Some(ref hex) = args.color_to {
+        parse_hex_color(hex, "color_to").map_err(|e| e.to_string())?;
+    }
+
+    let config_path = args
+        .config
+        .or(fallback_config)
+        .or_else(Config::default_config_path)
+        .ok_or_else(|| {
+            "could not determine config path (set --config, XDG_CONFIG_HOME, or HOME)".to_string()
+        })?;
+
+    let mut config = if args.reset {
+        Config::default()
+    } else {
+        match fs::read_to_string(&config_path) {
+            Ok(contents) => {
+                let (cfg, warnings) = Config::from_toml_str(&contents).map_err(|err| {
+                    format!(
+                        "existing config `{}` is invalid: {err} (fix the file or pass --reset to overwrite with defaults)",
+                        config_path.display()
+                    )
+                })?;
+                for w in warnings {
+                    eprintln!("swirl-wallpaper: warning: {w}");
+                }
+                cfg
+            }
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Config::default(),
+            Err(err) => {
+                return Err(format!(
+                    "failed to read config `{}`: {err}",
+                    config_path.display()
+                ));
+            }
+        }
     };
+
+    if let Some(preset) = args.preset {
+        config.palette_preset = preset.into();
+    }
+    if let Some(hex) = args.color_from {
+        config.color_from = hex;
+    }
+    if let Some(hex) = args.color_to {
+        config.color_to = hex;
+    }
+    if let Some(brand) = args.brand {
+        config.logo_brand = brand.into();
+    }
+    if let Some(lang) = args.lang {
+        config.logo_language = lang.into();
+    }
+    if let Some(layout) = args.layout {
+        config.logo_layout = layout.into();
+    }
+    if let Some(pos) = args.position {
+        config.logo_position = pos.into();
+    }
+    if let Some(scale) = args.scale {
+        config.logo_scale = scale;
+    }
+    if let Some(opacity) = args.opacity {
+        config.logo_opacity = opacity;
+    }
+    if args.pixelated {
+        config.logo_pixelated = true;
+    } else if args.no_pixelated {
+        config.logo_pixelated = false;
+    }
+    if let Some(ps) = args.pixel_size {
+        config.pixel_size = ps;
+    }
+    if let Some(md) = args.max_dim {
+        config.max_dim = md;
+    }
+    if let Some(speed) = args.speed {
+        config.speed = speed;
+    }
+    if args.orb {
+        config.orb_enabled = true;
+    } else if args.no_orb {
+        config.orb_enabled = false;
+    }
+    if let Some(fps) = args.fps {
+        config.fps_mode = fps.into();
+    }
+    if let Some(backend) = args.backend {
+        config.backend = backend.into();
+    }
+
+    for warn in config.clamp_and_warn() {
+        eprintln!("swirl-wallpaper: warning: {warn}");
+    }
+
+    config.save_atomic(&config_path).map_err(|err| {
+        format!(
+            "failed to save config `{}`: {err}",
+            config_path.display()
+        )
+    })?;
+
+    if args.no_reload {
+        println!(
+            "Saved config to {}; reload skipped (--no-reload).",
+            config_path.display()
+        );
+    } else {
+        let pid_path = pid::default_pid_path();
+        match pid::reload_running_daemon(&pid_path) {
+            ReloadStatus::Reloaded(pid) => {
+                println!(
+                    "Saved config to {}; reloaded running swirl-wallpaper (pid {pid}).",
+                    config_path.display()
+                );
+            }
+            ReloadStatus::NotRunning | ReloadStatus::SkippedUnrelated(_) => {
+                println!(
+                    "Saved config to {}; swirl-wallpaper is not running.",
+                    config_path.display()
+                );
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn run_show(args: ShowArgs, fallback_config: Option<PathBuf>) -> Result<(), String> {
+    let (_, config) = load_effective_config(args.config.or(fallback_config));
+    print!("{}", config.to_toml_string());
+    Ok(())
+}
+
+fn run(cli: Cli) -> Result<(), String> {
+    if let Some(cmd) = cli.command {
+        return match cmd {
+            Commands::Set(args) => run_set(args, cli.config),
+            Commands::Show(args) => run_show(args, cli.config),
+        };
+    }
+
+    let (width, height) = parse_size(&cli.size)?;
+    let (config_path, mut config) = load_effective_config(cli.config);
 
     // Apply CLI overrides on top of loaded config.
     if let Some(backend) = cli.backend {

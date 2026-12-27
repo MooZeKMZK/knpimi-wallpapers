@@ -1,6 +1,7 @@
 use crate::config::Config;
 use crate::fps::{FpsController, PointerState};
 use crate::gl_renderer::{GlRenderer, RenderParams};
+use crate::pid::PidFile;
 use crate::power::{read_power_source, PowerSource};
 use crate::signals::SignalWatcher;
 use khronos_egl as egl;
@@ -375,8 +376,17 @@ impl Drop for X11EglWindow {
 
 /// Runs the X11 desktop-window fallback wallpaper with `VisibilityNotify` occlusion pausing.
 pub fn run_x11(config_path: Option<PathBuf>, initial: Config) -> Result<(), String> {
+    let config_path = config_path.or_else(Config::default_config_path);
     let mut win = X11EglWindow::create(1280, 720, true, "swirl-wallpaper")?;
     let signals = SignalWatcher::install()?;
+    // Write daemon PID file only after X11 init and SIGHUP signal handler are ready.
+    let _pid_file = match PidFile::create_default() {
+        Ok(guard) => Some(guard),
+        Err(err) => {
+            eprintln!("swirl-wallpaper: warning: failed to write PID file: {err}");
+            None
+        }
+    };
 
     let screen = unsafe { (win.xlib.XDefaultScreen)(win.dpy) };
     let root = unsafe { (win.xlib.XRootWindow)(win.dpy, screen) };
@@ -400,6 +410,9 @@ pub fn run_x11(config_path: Option<PathBuf>, initial: Config) -> Result<(), Stri
                 }
                 config = reloaded;
                 fps_ctrl.set_mode(config.fps_mode);
+                if !config.orb_enabled {
+                    pointer_state.reset_pointer();
+                }
                 needs_redraw = true;
             }
         }
