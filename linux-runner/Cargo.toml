@@ -5,6 +5,9 @@ edition = "2021"
 description = "Universal dithered swirl animated wallpaper native Linux runner"
 
 [dependencies]
+glow = "0.17"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+khronos-egl = { version = "6", features = ["dynamic"] }
 serde = { version = "1", features = ["derive"] }
 toml = "1"
 
