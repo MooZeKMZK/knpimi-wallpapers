@@ -1,0 +1,212 @@
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from tools.emit_shaders import emit_all
+
+CORE_PATH = REPO_ROOT / "shaders" / "swirl_core.glsl"
+ATLAS_JSON = REPO_ROOT / "shaders" / "atlas_layout.json"
+
+WE_REQUIRED_UNIFORMS = (
+    "u_palette_preset",
+    "u_color_from",
+    "u_color_to",
+    "u_pixel_size",
+    "u_max_dim",
+    "u_orb_enabled",
+    "u_orb_pos",
+    "u_orb_alpha",
+    "u_speed",
+    "u_logo_brand",
+    "u_logo_language",
+    "u_logo_layout",
+    "u_logo_position",
+    "u_logo_scale",
+    "u_logo_opacity",
+    "u_logo_pixelated",
+)
+
+
+def _strip_comments(src: str) -> str:
+    src = re.sub(r"/\*.*?\*/", "", src, flags=re.DOTALL)
+    src = re.sub(r"//[^\n]*", "", src)
+    return src
+
+
+def _extract_uv_rects(src: str) -> list[tuple[float, float, float, float]]:
+    pattern = re.compile(
+        r"uvRect\s*=\s*vec4\(\s*"
+        r"([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)\s*\)"
+    )
+    return [tuple(float(v) for v in m.groups()) for m in pattern.finditer(src)]
+
+
+class TestEmitShaders(unittest.TestCase):
+    def test_linux_gles3_shaders_compile_with_glslang(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            linux_dir = Path(tmp) / "linux"
+            we_dir = Path(tmp) / "we"
+            emit_all(CORE_PATH, ATLAS_JSON, linux_dir, we_dir)
+
+            vert = linux_dir / "swirl.vert"
+            frag = linux_dir / "swirl.frag"
+            self.assertTrue(vert.is_file())
+            self.assertTrue(frag.is_file())
+
+            self.assertIn("#version 300 es", vert.read_text(encoding="utf-8"))
+            self.assertIn("#version 300 es", frag.read_text(encoding="utf-8"))
+
+            for shader_path in (vert, frag):
+                res = subprocess.run(
+                    ["glslangValidator", str(shader_path)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(
+                    res.returncode,
+                    0,
+                    f"glslangValidator failed for {shader_path.name}:\n{res.stdout}\n{res.stderr}",
+                )
+
+    def test_we_shader_dialect_rules_and_gles3_shim_compile(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            linux_dir = Path(tmp) / "linux"
+            we_dir = Path(tmp) / "we"
+            emit_all(CORE_PATH, ATLAS_JSON, linux_dir, we_dir)
+
+            vert_src = (we_dir / "swirl.vert").read_text(encoding="utf-8")
+            frag_src = (we_dir / "swirl.frag").read_text(encoding="utf-8")
+
+            # Required WE built-ins & cross-platform helpers
+            self.assertIn("g_Screen", frag_src)
+            self.assertIn("g_Time", frag_src)
+            self.assertIn("g_Texture0", frag_src)
+            self.assertIn("texSample2D", frag_src)
+            self.assertIn("frac(", frag_src)
+            self.assertIn("CAST2(", frag_src)
+            self.assertIn("CAST3(", frag_src)
+            self.assertIn("CAST4(", frag_src)
+
+            # All 16 WE uniforms declared with inline JSON material keys
+            for key in WE_REQUIRED_UNIFORMS:
+                self.assertRegex(
+                    frag_src,
+                    rf'uniform\s+\w+\s+{re.escape(key)}\s*;\s*//\s*\{{.*"material"\s*:\s*"{re.escape(key)}"',
+                    f"Missing or malformed WE material uniform declaration for {key}",
+                )
+
+            # Strictly forbidden WE / Android GLES 3.0 constructs
+            for name, src in (("swirl.vert", vert_src), ("swirl.frag", frag_src)):
+                self.assertNotIn("#elif", src, f"Forbidden #elif in {name}")
+                self.assertNotRegex(src, r"\bfract\s*\(", f"Forbidden fract() in {name}")
+                code = _strip_comments(src)
+                # No bitwise operators (&, |, ^, <<, >>) — allow logical && and ||
+                self.assertNotRegex(
+                    code,
+                    r"(?<!&)&(?!&)|(?<!\|)\|(?!\|)|\^|<<|>>",
+                    f"Forbidden bitwise operator in {name}",
+                )
+                # No array subscripting (static or dynamic)
+                self.assertNotRegex(
+                    code,
+                    r"\w+\s*\[",
+                    f"Forbidden array indexing in {name}",
+                )
+
+            # Compile WE shaders through glslangValidator using a GLES 3.00 WE compatibility shim
+            vert_shim = (
+                "#version 300 es\n"
+                "precision highp float;\n"
+                "#define attribute in\n"
+                "#define varying out\n"
+                "#define mul(v, m) ((m) * (v))\n"
+            )
+            frag_shim = (
+                "#version 300 es\n"
+                "precision highp float;\n"
+                "precision highp int;\n"
+                "#define varying in\n"
+                "#define CAST2(x) vec2(x)\n"
+                "#define CAST3(x) vec3(x)\n"
+                "#define CAST4(x) vec4(x)\n"
+                "#define frac(x) fract(x)\n"
+                "#define texSample2D(s, uv) texture((s), (uv))\n"
+                "out vec4 we_fragColor;\n"
+                "#define gl_FragColor we_fragColor\n"
+            )
+            shim_vert = Path(tmp) / "we_shim.vert"
+            shim_frag = Path(tmp) / "we_shim.frag"
+            shim_vert.write_text(vert_shim + vert_src, encoding="utf-8")
+            shim_frag.write_text(frag_shim + frag_src, encoding="utf-8")
+            for shader_path in (shim_vert, shim_frag):
+                res = subprocess.run(
+                    ["glslangValidator", str(shader_path)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(
+                    res.returncode,
+                    0,
+                    f"WE GLES3 shim compile failed for {shader_path.name}:\n{res.stdout}\n{res.stderr}",
+                )
+
+    def test_we_shader_handles_hlsl_and_glsl_uv_orientation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            linux_dir = Path(tmp) / "linux"
+            we_dir = Path(tmp) / "we"
+            emit_all(CORE_PATH, ATLAS_JSON, linux_dir, we_dir)
+
+            vert_src = (we_dir / "swirl.vert").read_text(encoding="utf-8")
+            frag_src = (we_dir / "swirl.frag").read_text(encoding="utf-8")
+
+            # Both HLSL and GLSL orientation guards present (Review Focus #5)
+            self.assertIn("#ifdef HLSL", vert_src)
+            self.assertIn("#else", vert_src)
+            self.assertIn("#ifdef HLSL", frag_src)
+            self.assertIn("1.0 - v_TexCoord.y", frag_src)
+            # atan2 (HLSL) vs atan (GLSL) compatibility
+            self.assertIn("atan2(", frag_src)
+            self.assertIn("atan(", frag_src)
+
+    def test_emitted_atlas_uv_rects_match_json(self):
+        meta = json.loads(ATLAS_JSON.read_text(encoding="utf-8"))
+        expected_rects = [tuple(s["uv_rect"]) for s in meta["slots"]]
+        self.assertEqual(len(expected_rects), 12)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            linux_dir = Path(tmp) / "linux"
+            we_dir = Path(tmp) / "we"
+            emit_all(CORE_PATH, ATLAS_JSON, linux_dir, we_dir)
+
+            for label, path in (
+                ("linux", linux_dir / "swirl.frag"),
+                ("we", we_dir / "swirl.frag"),
+            ):
+                rects = _extract_uv_rects(path.read_text(encoding="utf-8"))
+                self.assertEqual(
+                    len(rects),
+                    12,
+                    f"Expected 12 emitted UV rects in {label} shader, found {len(rects)}",
+                )
+                for idx, (got, exp) in enumerate(zip(rects, expected_rects)):
+                    for c in range(4):
+                        self.assertAlmostEqual(
+                            got[c],
+                            exp[c],
+                            delta=1e-5,
+                            msg=f"{label} slot {idx} coord {c} mismatch: {got} vs {exp}",
+                        )
+
+
+if __name__ == "__main__":
+    unittest.main()
