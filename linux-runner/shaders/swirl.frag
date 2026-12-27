@@ -27,6 +27,8 @@ uniform int u_logo_pixelated;
 #define SWIRL_CAST3(x) vec3(x)
 #define SWIRL_CAST4(x) vec4(x)
 #define SWIRL_SAMPLE_ATLAS(uv) texture(u_logo_atlas, (uv)).r
+#define SWIRL_SAMPLE_ATLAS_LOD(uv, lod) textureLod(u_logo_atlas, (uv), (lod)).r
+#define SWIRL_ATLAS_SIZE vec2(2048.0, 2048.0)
 
 void getAtlasSlot(int slot, out vec4 uvRect, out float aspect) {
     uvRect = SWIRL_CAST4(0.0);
@@ -85,7 +87,7 @@ void getAtlasSlot(int slot, out vec4 uvRect, out float aspect) {
 // Shared between Linux GLES 3.00 and Wallpaper Engine (HLSL / Android GLES 3.0).
 // Required target preamble macros:
 //   SWIRL_FRAC(x), SWIRL_ATAN2(y, x), SWIRL_CAST2(x), SWIRL_CAST3(x), SWIRL_CAST4(x),
-//   SWIRL_SAMPLE_ATLAS(uv)
+//   SWIRL_SAMPLE_ATLAS(uv), SWIRL_SAMPLE_ATLAS_LOD(uv, lod), SWIRL_ATLAS_SIZE
 // Required emitted lookup helper:
 //   void getAtlasSlot(int slot, out vec4 uvRect, out float aspect);
 
@@ -130,13 +132,15 @@ vec3 evalSwirl(
     float orbAlpha,
     vec3 colorFrom,
     vec3 colorTo,
-    out vec2 snappedUv
+    out vec2 snappedUv,
+    out vec2 vResOut
 ) {
     vec2 res = max(resIn, SWIRL_CAST2(1.0));
     float safePixelSize = max(pixelSize, 1.0);
     float safeMaxDim = max(maxDim, SWIRL_MIN_DIM);
     float scale = min(1.0 / safePixelSize, safeMaxDim / max(res.x, res.y));
     vec2 vRes = max(SWIRL_CAST2(SWIRL_MIN_DIM), floor(res * scale + SWIRL_CAST2(0.5)));
+    vResOut = vRes;
 
     vec2 clampedUv = clamp(uvTopDown, SWIRL_CAST2(0.0), SWIRL_CAST2(1.0));
     vec2 cell = clamp(floor(clampedUv * vRes), SWIRL_CAST2(0.0), vRes - SWIRL_CAST2(1.0));
@@ -212,12 +216,14 @@ vec3 compositeLogo(
     vec2 uvTopDown,
     vec2 snappedUv,
     vec2 resIn,
+    vec2 vRes,
     int slot,
     int posMode,
     float scale,
     float opacity,
     int pixelated
 ) {
+    // Uniform early return: zero texture fetches when logo is disabled or invisible.
     if (slot < 0 || slot > 11 || opacity <= 0.001) {
         return baseCol;
     }
@@ -269,18 +275,36 @@ vec3 compositeLogo(
     vec2 sampleScreenUv = (pixelated != 0) ? snappedUv : uvTopDown;
     vec2 fragPx = sampleScreenUv * res;
     vec2 localUv = (fragPx - boxOrigin) / boxSize;
+    bool inside = (localUv.x >= 0.0 && localUv.x <= 1.0 && localUv.y >= 0.0 && localUv.y <= 1.0);
 
-    if (localUv.x < 0.0 || localUv.x > 1.0 || localUv.y < 0.0 || localUv.y > 1.0) {
+    // Sample unconditionally in uniform control flow before checking `inside` to avoid
+    // DX11 HLSL X4121 gradient-in-varying-flow-control and 2x2 quad edge mip artifacts.
+    vec2 clampedLocal = clamp(localUv, SWIRL_CAST2(0.0), SWIRL_CAST2(1.0));
+    vec2 atlasUv = mix(slotUvRect.xy, slotUvRect.zw, clampedLocal);
+
+    float mask = 0.0;
+    if (pixelated != 0) {
+        // Explicit uniform LOD from atlas slot texels vs virtual logo box size so
+        // virtual-cell seams never trigger discontinuous implicit dFdx/dFdy mip levels.
+        vec2 slotTexels = (slotUvRect.zw - slotUvRect.xy) * SWIRL_ATLAS_SIZE;
+        vec2 virtualBox = max(boxSize * (max(vRes, SWIRL_CAST2(1.0)) / res), SWIRL_CAST2(1.0));
+        float texelsPerCell = max(slotTexels.x / virtualBox.x, slotTexels.y / virtualBox.y);
+        float pixLod = clamp(log2(max(texelsPerCell, 1.0)), 0.0, 4.0);
+        mask = SWIRL_SAMPLE_ATLAS_LOD(atlasUv, pixLod);
+    } else {
+        mask = SWIRL_SAMPLE_ATLAS(atlasUv);
+    }
+
+    if (!inside) {
         return baseCol;
     }
 
-    vec2 atlasUv = mix(slotUvRect.xy, slotUvRect.zw, localUv);
-    float mask = SWIRL_SAMPLE_ATLAS(atlasUv);
     return mix(baseCol, SWIRL_CAST3(1.0), mask * clamp(opacity, 0.0, 1.0));
 }
 
 void main() {
     vec2 snappedUv = vec2(0.0, 0.0);
+    vec2 vRes = vec2(96.0, 96.0);
     vec3 col = evalSwirl(
         v_uv,
         u_resolution,
@@ -291,13 +315,15 @@ void main() {
         u_orb_alpha,
         u_color_from,
         u_color_to,
-        snappedUv
+        snappedUv,
+        vRes
     );
     col = compositeLogo(
         col,
         v_uv,
         snappedUv,
         u_resolution,
+        vRes,
         u_logo_slot,
         u_logo_position,
         u_logo_scale,

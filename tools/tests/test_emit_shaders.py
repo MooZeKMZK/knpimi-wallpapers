@@ -91,6 +91,7 @@ class TestEmitShaders(unittest.TestCase):
             self.assertIn("g_Time", frag_src)
             self.assertIn("g_Texture0", frag_src)
             self.assertIn("texSample2D", frag_src)
+            self.assertIn("texSample2DLod", frag_src)
             self.assertIn("frac(", frag_src)
             self.assertIn("CAST2(", frag_src)
             self.assertIn("CAST3(", frag_src)
@@ -140,6 +141,7 @@ class TestEmitShaders(unittest.TestCase):
                 "#define CAST4(x) vec4(x)\n"
                 "#define frac(x) fract(x)\n"
                 "#define texSample2D(s, uv) texture((s), (uv))\n"
+                "#define texSample2DLod(s, uv, lod) textureLod((s), (uv), (lod))\n"
                 "out vec4 we_fragColor;\n"
                 "#define gl_FragColor we_fragColor\n"
             )
@@ -206,6 +208,35 @@ class TestEmitShaders(unittest.TestCase):
                             delta=1e-5,
                             msg=f"{label} slot {idx} coord {c} mismatch: {got} vs {exp}",
                         )
+
+    def test_logo_sampling_is_uniform_control_flow_and_pixelated_uses_explicit_lod(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            linux_dir = Path(tmp) / "linux"
+            we_dir = Path(tmp) / "we"
+            emit_all(CORE_PATH, ATLAS_JSON, linux_dir, we_dir)
+
+            linux_frag = (linux_dir / "swirl.frag").read_text(encoding="utf-8")
+            we_frag = (we_dir / "swirl.frag").read_text(encoding="utf-8")
+
+            self.assertIn("textureLod(u_logo_atlas", linux_frag)
+            self.assertIn("texSample2DLod(g_Texture0", we_frag)
+
+            for label, src in (("linux", linux_frag), ("we", we_frag)):
+                comp_start = src.index("vec3 compositeLogo(")
+                comp_body = src[comp_start : src.index("void main()", comp_start)]
+                sample_idx = comp_body.index("SWIRL_SAMPLE_ATLAS(")
+                lod_idx = comp_body.index("SWIRL_SAMPLE_ATLAS_LOD(")
+                inside_return_idx = comp_body.index("if (!inside)")
+                self.assertLess(
+                    sample_idx,
+                    inside_return_idx,
+                    f"{label}: implicit-gradient atlas sample must precede varying !inside return",
+                )
+                self.assertLess(
+                    lod_idx,
+                    inside_return_idx,
+                    f"{label}: explicit-LOD atlas sample must precede varying !inside return",
+                )
 
 
 if __name__ == "__main__":

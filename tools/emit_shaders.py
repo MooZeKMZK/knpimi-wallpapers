@@ -85,11 +85,12 @@ def _format_atlas_lookup(slots: list[dict[str, Any]]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _build_linux_frag(core_src: str, atlas_lookup: str) -> str:
+def _build_linux_frag(core_src: str, atlas_lookup: str, atlas_size: tuple[float, float]) -> str:
+    atlas_w, atlas_h = atlas_size
     preamble = (
         "#version 300 es\n"
         + GENERATED_HEADER
-        + """precision highp float;
+        + f"""precision highp float;
 precision highp int;
 
 in vec2 v_uv;
@@ -116,12 +117,15 @@ uniform int u_logo_pixelated;
 #define SWIRL_CAST3(x) vec3(x)
 #define SWIRL_CAST4(x) vec4(x)
 #define SWIRL_SAMPLE_ATLAS(uv) texture(u_logo_atlas, (uv)).r
+#define SWIRL_SAMPLE_ATLAS_LOD(uv, lod) textureLod(u_logo_atlas, (uv), (lod)).r
+#define SWIRL_ATLAS_SIZE vec2({atlas_w:.1f}, {atlas_h:.1f})
 
 """
     )
     epilogue = """
 void main() {
     vec2 snappedUv = vec2(0.0, 0.0);
+    vec2 vRes = vec2(96.0, 96.0);
     vec3 col = evalSwirl(
         v_uv,
         u_resolution,
@@ -132,13 +136,15 @@ void main() {
         u_orb_alpha,
         u_color_from,
         u_color_to,
-        snappedUv
+        snappedUv,
+        vRes
     );
     col = compositeLogo(
         col,
         v_uv,
         snappedUv,
         u_resolution,
+        vRes,
         u_logo_slot,
         u_logo_position,
         u_logo_scale,
@@ -151,29 +157,30 @@ void main() {
     return preamble + atlas_lookup + "\n" + core_src + epilogue
 
 
-def _build_we_frag(core_src: str, atlas_lookup: str) -> str:
+def _build_we_frag(core_src: str, atlas_lookup: str, atlas_size: tuple[float, float]) -> str:
+    atlas_w, atlas_h = atlas_size
     preamble = (
         GENERATED_HEADER
-        + """uniform vec3 g_Screen;
+        + f"""uniform vec3 g_Screen;
 uniform float g_Time;
 uniform sampler2D g_Texture0;
 
-uniform float u_palette_preset; // {"material":"u_palette_preset","default":0}
-uniform vec3 u_color_from; // {"material":"u_color_from","type":"color","default":"0.6235 0.3922 0.6510"}
-uniform vec3 u_color_to; // {"material":"u_color_to","type":"color","default":"0.1804 0.3922 0.6824"}
-uniform float u_pixel_size; // {"material":"u_pixel_size","default":4}
-uniform float u_max_dim; // {"material":"u_max_dim","default":640}
-uniform float u_orb_enabled; // {"material":"u_orb_enabled","default":1}
-uniform vec2 u_orb_pos; // {"material":"u_orb_pos","default":"0.5 0.5"}
-uniform float u_orb_alpha; // {"material":"u_orb_alpha","default":0}
-uniform float u_speed; // {"material":"u_speed","default":1}
-uniform float u_logo_brand; // {"material":"u_logo_brand","default":0}
-uniform float u_logo_language; // {"material":"u_logo_language","default":0}
-uniform float u_logo_layout; // {"material":"u_logo_layout","default":0}
-uniform float u_logo_position; // {"material":"u_logo_position","default":0}
-uniform float u_logo_scale; // {"material":"u_logo_scale","default":0.38}
-uniform float u_logo_opacity; // {"material":"u_logo_opacity","default":1.0}
-uniform float u_logo_pixelated; // {"material":"u_logo_pixelated","default":0}
+uniform float u_palette_preset; // {{"material":"u_palette_preset","default":0}}
+uniform vec3 u_color_from; // {{"material":"u_color_from","type":"color","default":"0.6235 0.3922 0.6510"}}
+uniform vec3 u_color_to; // {{"material":"u_color_to","type":"color","default":"0.1804 0.3922 0.6824"}}
+uniform float u_pixel_size; // {{"material":"u_pixel_size","default":4}}
+uniform float u_max_dim; // {{"material":"u_max_dim","default":640}}
+uniform float u_orb_enabled; // {{"material":"u_orb_enabled","default":1}}
+uniform vec2 u_orb_pos; // {{"material":"u_orb_pos","default":"0.5 0.5"}}
+uniform float u_orb_alpha; // {{"material":"u_orb_alpha","default":0}}
+uniform float u_speed; // {{"material":"u_speed","default":1}}
+uniform float u_logo_brand; // {{"material":"u_logo_brand","default":0}}
+uniform float u_logo_language; // {{"material":"u_logo_language","default":0}}
+uniform float u_logo_layout; // {{"material":"u_logo_layout","default":0}}
+uniform float u_logo_position; // {{"material":"u_logo_position","default":0}}
+uniform float u_logo_scale; // {{"material":"u_logo_scale","default":0.38}}
+uniform float u_logo_opacity; // {{"material":"u_logo_opacity","default":1.0}}
+uniform float u_logo_pixelated; // {{"material":"u_logo_pixelated","default":0}}
 
 varying vec2 v_TexCoord;
 
@@ -187,6 +194,8 @@ varying vec2 v_TexCoord;
 #define SWIRL_CAST3(x) CAST3(x)
 #define SWIRL_CAST4(x) CAST4(x)
 #define SWIRL_SAMPLE_ATLAS(uv) texSample2D(g_Texture0, (uv)).a
+#define SWIRL_SAMPLE_ATLAS_LOD(uv, lod) texSample2DLod(g_Texture0, (uv), (lod)).a
+#define SWIRL_ATLAS_SIZE vec2({atlas_w:.1f}, {atlas_h:.1f})
 
 """
     )
@@ -288,6 +297,7 @@ void main() {
     float orbAlpha = (u_orb_enabled > 0.5) ? clamp(u_orb_alpha, 0.0, 1.0) : 0.0;
 
     vec2 snappedUv = CAST2(0.0);
+    vec2 vRes = CAST2(96.0);
     vec3 col = evalSwirl(
         uvTopDown,
         res,
@@ -298,7 +308,8 @@ void main() {
         orbAlpha,
         colFrom,
         colTo,
-        snappedUv
+        snappedUv,
+        vRes
     );
 
     int slot = resolveWeLogoSlot(preset, screenAspect);
@@ -310,6 +321,7 @@ void main() {
         uvTopDown,
         snappedUv,
         res,
+        vRes,
         slot,
         posMode,
         u_logo_scale,
@@ -332,6 +344,8 @@ def emit_all(
     core_src = Path(core_path).read_text(encoding="utf-8")
     atlas_meta = json.loads(Path(atlas_json).read_text(encoding="utf-8"))
     atlas_lookup = _format_atlas_lookup(atlas_meta["slots"])
+    raw_size = atlas_meta.get("atlas_size", [2048, 2048])
+    atlas_size = (float(raw_size[0]), float(raw_size[1]))
 
     linux_dir = Path(linux_dir)
     we_dir = Path(we_dir)
@@ -340,11 +354,11 @@ def emit_all(
 
     (linux_dir / "swirl.vert").write_text(LINUX_VERT, encoding="utf-8")
     (linux_dir / "swirl.frag").write_text(
-        _build_linux_frag(core_src, atlas_lookup), encoding="utf-8"
+        _build_linux_frag(core_src, atlas_lookup, atlas_size), encoding="utf-8"
     )
     (we_dir / "swirl.vert").write_text(WE_VERT, encoding="utf-8")
     (we_dir / "swirl.frag").write_text(
-        _build_we_frag(core_src, atlas_lookup), encoding="utf-8"
+        _build_we_frag(core_src, atlas_lookup, atlas_size), encoding="utf-8"
     )
 
 
