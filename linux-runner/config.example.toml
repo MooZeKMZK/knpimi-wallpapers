@@ -1,0 +1,57 @@
+# Universal Dithered Swirl Animated Wallpaper — Linux Runner Configuration
+# Copy to: $XDG_CONFIG_HOME/swirl-wallpaper/config.toml
+# Default: ~/.config/swirl-wallpaper/config.toml
+# Send SIGHUP to reload live without restarting (`pkill -HUP swirl-wallpaper`).
+
+# Palette preset: "knpimi" | "webdev" | "data_ai" | "cybersec" | "oled_dark" | "custom"
+palette_preset = "knpimi"
+
+# Custom hex colors (#rrggbb) used when palette_preset = "custom"
+color_from = "#9f64a6"
+color_to = "#2e64ae"
+
+# Club / section logo branding:
+# "auto" (matches section preset; falls back to KNPiMI on oled_dark/custom) |
+# "knpimi" | "webdev" | "data_ai" | "cybersec" | "none"
+logo_brand = "auto"
+
+# Horizontal logo language: "pl" | "en" (sygnets are language-neutral)
+logo_language = "pl"
+
+# Logo layout mode:
+# "auto" (horizontal when aspect >= 1.2, 1:1 sygnet when aspect < 1.2) |
+# "horizontal" | "sygnet"
+logo_layout = "auto"
+
+# Logo anchor position:
+# "center" | "bottom_right" | "bottom_left" | "top_right" | "top_left"
+logo_position = "center"
+
+# Logo size relative to viewport (range: 0.15..=0.75)
+logo_scale = 0.38
+
+# Logo opacity (range: 0.1..=1.0)
+logo_opacity = 1.0
+
+# Lock logo sampling to the swirl's virtual pixel grid (false = crisp anti-aliased)
+logo_pixelated = false
+
+# Virtual pixel block size (range: 1..=12)
+pixel_size = 4
+
+# Maximum virtual swirl resolution dimension in pixels (range: 160..=1080)
+max_dim = 640
+
+# Enable smooth pointer-following Gaussian orb
+orb_enabled = true
+
+# Swirl animation speed multiplier (range: 0.25..=2.0)
+speed = 1.0
+
+# Frame rate pacing mode:
+# "auto" (15 FPS idle -> 60 FPS AC / 30 FPS battery on pointer motion -> 0 FPS occluded) |
+# "15" | "30" | "60"
+fps_mode = "auto"
+
+# Display backend selection: "auto" | "wayland" | "x11"
+backend = "auto"
