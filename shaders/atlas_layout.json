@@ -1,0 +1,153 @@
+{
+  "atlas_size": [
+    2048,
+    2048
+  ],
+  "gutter_px": 4,
+  "slots": [
+    {
+      "index": 0,
+      "brand": "knpimi",
+      "variant": "sygnet",
+      "uv_rect": [
+        0.001953125,
+        0.001953125,
+        0.248046875,
+        0.248046875
+      ],
+      "aspect": 1.0
+    },
+    {
+      "index": 1,
+      "brand": "webdev",
+      "variant": "sygnet",
+      "uv_rect": [
+        0.251953125,
+        0.001953125,
+        0.498046875,
+        0.248046875
+      ],
+      "aspect": 1.0
+    },
+    {
+      "index": 2,
+      "brand": "data_ai",
+      "variant": "sygnet",
+      "uv_rect": [
+        0.501953125,
+        0.001953125,
+        0.748046875,
+        0.248046875
+      ],
+      "aspect": 1.0
+    },
+    {
+      "index": 3,
+      "brand": "cybersec",
+      "variant": "sygnet",
+      "uv_rect": [
+        0.751953125,
+        0.001953125,
+        0.998046875,
+        0.248046875
+      ],
+      "aspect": 1.0
+    },
+    {
+      "index": 4,
+      "brand": "knpimi",
+      "variant": "horizontal_pl",
+      "uv_rect": [
+        0.001953125,
+        0.2763671875,
+        0.498046875,
+        0.41064453125
+      ],
+      "aspect": 3.6945454545454544
+    },
+    {
+      "index": 5,
+      "brand": "webdev",
+      "variant": "horizontal_pl",
+      "uv_rect": [
+        0.001953125,
+        0.4560546875,
+        0.498046875,
+        0.6064453125
+      ],
+      "aspect": 3.2987012987012987
+    },
+    {
+      "index": 6,
+      "brand": "data_ai",
+      "variant": "horizontal_pl",
+      "uv_rect": [
+        0.001953125,
+        0.6435546875,
+        0.498046875,
+        0.7939453125
+      ],
+      "aspect": 3.2987012987012987
+    },
+    {
+      "index": 7,
+      "brand": "cybersec",
+      "variant": "horizontal_pl",
+      "uv_rect": [
+        0.001953125,
+        0.8310546875,
+        0.498046875,
+        0.9814453125
+      ],
+      "aspect": 3.2987012987012987
+    },
+    {
+      "index": 8,
+      "brand": "knpimi",
+      "variant": "horizontal_en",
+      "uv_rect": [
+        0.501953125,
+        0.267578125,
+        0.998046875,
+        0.41943359375
+      ],
+      "aspect": 3.266881028938907
+    },
+    {
+      "index": 9,
+      "brand": "webdev",
+      "variant": "horizontal_en",
+      "uv_rect": [
+        0.501953125,
+        0.4638671875,
+        0.998046875,
+        0.59814453125
+      ],
+      "aspect": 3.6945454545454544
+    },
+    {
+      "index": 10,
+      "brand": "data_ai",
+      "variant": "horizontal_en",
+      "uv_rect": [
+        0.501953125,
+        0.6513671875,
+        0.998046875,
+        0.78564453125
+      ],
+      "aspect": 3.6945454545454544
+    },
+    {
+      "index": 11,
+      "brand": "cybersec",
+      "variant": "horizontal_en",
+      "uv_rect": [
+        0.501953125,
+        0.8388671875,
+        0.998046875,
+        0.97314453125
+      ],
+      "aspect": 3.6945454545454544
+    }
+  ]
+}
