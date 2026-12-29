@@ -2,6 +2,8 @@
 
 Ultra-lightweight procedural GPU animated wallpaper for **Linux**, **Windows**, and **Android 17** branded for **KNPiMI** (*Koło Naukowe Programistów i Miłośników Informatyki*) and its sections (**WebDev**, **Data&AI**, **CyberSec**).
 
+![KNPiMI default desktop wallpaper animated runtime preview](docs/screenshots/knpimi-preview.gif)
+
 Three counter-rotating analytical conic-gradient layers (24 s CW, 18 s CCW, 30 s CW; seamless 360-second loop) plus a smooth Gaussian pointer/touch orb are screen-blended, quantized into 4 palette bands, and shaded with 4×4 Bayer ordered dithering on a crisp virtual pixel grid — composited in a single GPU pass with a packed `2048×2048` monochrome white club logo atlas.
 
 ## Features
@@ -10,6 +12,26 @@ Three counter-rotating analytical conic-gradient layers (24 s CW, 18 s CCW, 30 s
 - **6 palette presets:** `KNPiMI` (`#2e64ae` → `#9f64a6`), `WebDev` (`#102a4c` → `#2e64ae`), `Data&AI` (`#2b1830` → `#9f64a6`), `CyberSec` (`#0b2418` → `#2e8555`), `OLED Dark` (`#000000` → `#5c3a66`), and `Custom`.
 - **Single-source-of-truth shader math:** `shaders/swirl_core.glsl` + `shaders/atlas_layout.json` generate both the native Linux GLES 3.00 shader and the Wallpaper Engine HLSL / Android GLES 3.0 shader.
 - **Ultra-low resource usage:** single `2048×2048` logo atlas uploaded as `GL_R8` (~4 MB VRAM) on Linux and BC3/ETC2 (~2–4 MB VRAM) in Wallpaper Engine; true sleep-paced render loop with zero busy-spinning and `0` FPS pause when occluded.
+
+## Runtime Previews
+
+Captured directly from the live GLES 3.0 shader via `swirl-wallpaper --render-frame`.
+
+### Desktop (16:9 — Horizontal PL / EN Logos)
+
+| WebDev (`en`) | Data&AI (`pl`) |
+| :---: | :---: |
+| ![WebDev desktop wallpaper](docs/screenshots/webdev-desktop.png) | ![Data&AI desktop wallpaper](docs/screenshots/data-ai-desktop.png) |
+
+| CyberSec (`en`) | OLED Dark (`en`, `bottom_right`) |
+| :---: | :---: |
+| ![CyberSec desktop wallpaper](docs/screenshots/cybersec-desktop.png) | ![OLED Dark desktop wallpaper with bottom-right logo](docs/screenshots/oled-dark-desktop.png) |
+
+### Mobile / Portrait (9:20 — Auto-Switched 1:1 Sygnets)
+
+| KNPiMI | WebDev | Data&AI | CyberSec |
+| :---: | :---: | :---: | :---: |
+| ![KNPiMI mobile wallpaper](docs/screenshots/knpimi-mobile.png) | ![WebDev mobile wallpaper](docs/screenshots/webdev-mobile.png) | ![Data&AI mobile wallpaper](docs/screenshots/data-ai-mobile.png) | ![CyberSec mobile wallpaper](docs/screenshots/cybersec-mobile.png) |
 
 ---
 
@@ -120,6 +142,7 @@ The `wallpaper-engine/` folder is a complete, self-contained Wallpaper Engine **
 ```text
 assets/logos/              12 source monochrome white PNGs (4 sygnets, 4 PL, 4 EN)
 assets/logo_atlas.png      Generated 2048x2048 atlas with 4px transparent gutters
+docs/screenshots/          Runtime animated GIF & desktop (16:9) / mobile (9:20) PNG previews
 shaders/swirl_core.glsl    Canonical swirl + Bayer4 + logo composite math
 shaders/atlas_layout.json  Generated atlas slot UVs and intrinsic aspect ratios
 tools/                     Atlas builder, dual-target shader emitter, WE validator + tests
