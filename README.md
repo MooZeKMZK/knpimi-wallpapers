@@ -9,7 +9,7 @@ Three counter-rotating analytical conic-gradient layers (24 s CW, 18 s CCW, 30 s
 ## Features
 
 - **Responsive club & section branding:** `Auto (Match Preset)` default plus explicit `KNPiMI`, `WebDev`, `Data&AI`, `CyberSec`, or `None`. Automatically selects monochrome white **horizontal logos with text (`PL` / `EN`)** on widescreen/landscape (`aspect >= 1.2`) and **1:1 sygnets** on portrait/mobile/square screens (`aspect < 1.2`), per monitor.
-- **6 palette presets:** `KNPiMI` (`#2e64ae` → `#9f64a6`), `WebDev` (`#102a4c` → `#2e64ae`), `Data&AI` (`#2b1830` → `#9f64a6`), `CyberSec` (`#0b2418` → `#2e8555`), `OLED Dark` (`#000000` → `#5c3a66`), and `Custom`.
+- **6 palette presets:** `KNPiMI` (`#2e64ae` → `#9f64a6`), `WebDev` (`#061224` → `#2e64ae`), `Data&AI` (`#301042` → `#9f64a6`), `CyberSec` (`#0b2418` → `#2e8555`), `OLED Dark` (`#000000` → `#5c3a66`), and `Custom`.
 - **Single-source-of-truth shader math:** `shaders/swirl_core.glsl` + `shaders/atlas_layout.json` generate both the native Linux GLES 3.00 shader and the Wallpaper Engine HLSL / Android GLES 3.0 shader.
 - **Ultra-low resource usage:** single `2048×2048` logo atlas uploaded as `GL_R8` (~4 MB VRAM) on Linux and BC3/ETC2 (~2–4 MB VRAM) in Wallpaper Engine; true sleep-paced render loop with zero busy-spinning and `0` FPS pause when occluded.
 

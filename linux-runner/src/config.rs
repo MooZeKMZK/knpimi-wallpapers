@@ -36,10 +36,10 @@ const RGB_KNPIMI_FROM: [f32; 3] = [159.0 / 255.0, 100.0 / 255.0, 166.0 / 255.0];
 const RGB_KNPIMI_TO: [f32; 3] = [46.0 / 255.0, 100.0 / 255.0, 174.0 / 255.0];
 
 const RGB_WEBDEV_FROM: [f32; 3] = [46.0 / 255.0, 100.0 / 255.0, 174.0 / 255.0];
-const RGB_WEBDEV_TO: [f32; 3] = [16.0 / 255.0, 42.0 / 255.0, 76.0 / 255.0];
+const RGB_WEBDEV_TO: [f32; 3] = [6.0 / 255.0, 18.0 / 255.0, 36.0 / 255.0];
 
 const RGB_DATA_AI_FROM: [f32; 3] = [159.0 / 255.0, 100.0 / 255.0, 166.0 / 255.0];
-const RGB_DATA_AI_TO: [f32; 3] = [43.0 / 255.0, 24.0 / 255.0, 48.0 / 255.0];
+const RGB_DATA_AI_TO: [f32; 3] = [48.0 / 255.0, 16.0 / 255.0, 66.0 / 255.0];
 
 const RGB_CYBERSEC_FROM: [f32; 3] = [46.0 / 255.0, 133.0 / 255.0, 85.0 / 255.0];
 const RGB_CYBERSEC_TO: [f32; 3] = [11.0 / 255.0, 36.0 / 255.0, 24.0 / 255.0];
@@ -811,8 +811,8 @@ mod tests {
     fn test_all_preset_colors() {
         let cases = [
             (PalettePreset::Knpimi, [0x9f, 0x64, 0xa6], [0x2e, 0x64, 0xae]),
-            (PalettePreset::Webdev, [0x2e, 0x64, 0xae], [0x10, 0x2a, 0x4c]),
-            (PalettePreset::DataAi, [0x9f, 0x64, 0xa6], [0x2b, 0x18, 0x30]),
+            (PalettePreset::Webdev, [0x2e, 0x64, 0xae], [0x06, 0x12, 0x24]),
+            (PalettePreset::DataAi, [0x9f, 0x64, 0xa6], [0x30, 0x10, 0x42]),
             (PalettePreset::Cybersec, [0x2e, 0x85, 0x55], [0x0b, 0x24, 0x18]),
             (PalettePreset::OledDark, [0x5c, 0x3a, 0x66], [0x00, 0x00, 0x00]),
         ];
