@@ -42,6 +42,11 @@
           "user": "palette_preset",
           "value": 0
         },
+        "u_shape": {
+          "script": "'use strict';\nconst MAP = { swirl: 0, spiral: 1, warped: 2, moire: 3, metaballs: 4, aurora: 5 };\nlet current = 0;\nexport function applyUserProperties(userProperties) {\n  if (userProperties.hasOwnProperty('shape')) {\n    const v = userProperties.shape;\n    current = MAP.hasOwnProperty(v) ? MAP[v] : (typeof v === 'number' ? v : 0);\n  }\n}\nexport function update(value) {\n  if (typeof value === 'string' && MAP.hasOwnProperty(value)) {\n    current = MAP[value];\n  }\n  return current;\n}\n",
+          "user": "shape",
+          "value": 0
+        },
         "u_color_from": {
           "user": "color_from",
           "value": "0.6235 0.3922 0.6510"

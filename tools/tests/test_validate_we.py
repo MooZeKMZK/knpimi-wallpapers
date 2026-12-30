@@ -17,6 +17,7 @@ WE_DIR = REPO_ROOT / "wallpaper-engine"
 
 EXPECTED_PROPERTIES = (
     "palette_preset",
+    "shape",
     "color_from",
     "color_to",
     "logo_brand",
@@ -60,6 +61,7 @@ class TestValidateWe(unittest.TestCase):
                 "uniform float g_Time;\n"
                 "uniform sampler2D g_Texture0;\n"
                 "uniform float u_palette_preset; // {\"material\":\"u_palette_preset\",\"default\":0}\n"
+                "uniform float u_shape; // {\"material\":\"u_shape\",\"default\":0}\n"
                 "uniform vec3 u_color_from; // {\"material\":\"u_color_from\",\"default\":\"0.6235 0.3922 0.6510\"}\n"
                 "uniform vec3 u_color_to; // {\"material\":\"u_color_to\",\"default\":\"0.1804 0.3922 0.6824\"}\n"
                 "uniform float u_pixel_size; // {\"material\":\"u_pixel_size\",\"default\":4}\n"
@@ -117,6 +119,14 @@ class TestValidateWe(unittest.TestCase):
         self.assertEqual(
             preset_vals,
             ["knpimi", "webdev", "data_ai", "cybersec", "oled_dark", "custom"],
+        )
+
+        self.assertEqual(props["shape"]["type"], "combo")
+        self.assertEqual(props["shape"]["value"], "swirl")
+        shape_vals = [opt["value"] for opt in props["shape"]["options"]]
+        self.assertEqual(
+            shape_vals,
+            ["swirl", "spiral", "warped", "moire", "metaballs", "aurora"],
         )
 
         self.assertEqual(props["color_from"]["type"], "color")
@@ -385,7 +395,7 @@ class TestValidateWe(unittest.TestCase):
 
         scene_keys = set(scene["objects"][0]["constantshadervalues"].keys())
         mat_keys = set(material["passes"][0]["constantshadervalues"].keys())
-        self.assertEqual(len(shader_keys), 16)
+        self.assertEqual(len(shader_keys), 17)
         self.assertEqual(scene_keys, shader_keys)
         self.assertEqual(mat_keys, shader_keys)
 

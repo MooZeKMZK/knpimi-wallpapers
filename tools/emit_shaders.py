@@ -100,6 +100,7 @@ uniform vec2 u_resolution;
 uniform float u_time;
 uniform vec3 u_color_from;
 uniform vec3 u_color_to;
+uniform int u_shape;
 uniform float u_pixel_size;
 uniform float u_max_dim;
 uniform vec2 u_pointer;
@@ -136,6 +137,7 @@ void main() {
         u_orb_alpha,
         u_color_from,
         u_color_to,
+        u_shape,
         snappedUv,
         vRes
     );
@@ -166,6 +168,7 @@ uniform float g_Time;
 uniform sampler2D g_Texture0;
 
 uniform float u_palette_preset; // {{"material":"u_palette_preset","default":0}}
+uniform float u_shape; // {{"material":"u_shape","default":0}}
 uniform vec3 u_color_from; // {{"material":"u_color_from","type":"color","default":"0.6235 0.3922 0.6510"}}
 uniform vec3 u_color_to; // {{"material":"u_color_to","type":"color","default":"0.1804 0.3922 0.6824"}}
 uniform float u_pixel_size; // {{"material":"u_pixel_size","default":4}}
@@ -296,6 +299,7 @@ void main() {
     float elapsed = swirlMod1(g_Time * clamp(u_speed, 0.25, 2.0), SWIRL_LOOP_PERIOD);
     float orbAlpha = (u_orb_enabled > 0.5) ? clamp(u_orb_alpha, 0.0, 1.0) : 0.0;
 
+    int shape = weRoundInt(u_shape);
     vec2 snappedUv = CAST2(0.0);
     vec2 vRes = CAST2(96.0);
     vec3 col = evalSwirl(
@@ -308,6 +312,7 @@ void main() {
         orbAlpha,
         colFrom,
         colTo,
+        shape,
         snappedUv,
         vRes
     );

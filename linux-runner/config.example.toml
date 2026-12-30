@@ -6,6 +6,9 @@
 # Palette preset: "knpimi" | "webdev" | "data_ai" | "cybersec" | "oled_dark" | "custom"
 palette_preset = "knpimi"
 
+# Background shape: "swirl" | "spiral" | "warped" | "moire" | "metaballs" | "aurora"
+shape = "swirl"
+
 # Custom hex colors (#rrggbb) used when palette_preset = "custom"
 color_from = "#9f64a6"
 color_to = "#2e64ae"
