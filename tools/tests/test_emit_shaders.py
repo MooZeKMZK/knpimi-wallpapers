@@ -242,6 +242,62 @@ class TestEmitShaders(unittest.TestCase):
                     f"{label}: explicit-LOD atlas sample must precede varying !inside return",
                 )
 
+    def test_we_preset_palettes_match_linux_config(self):
+        config_rs = (REPO_ROOT / "linux-runner" / "src" / "config.rs").read_text(encoding="utf-8")
+
+        def parse_rust_rgb(const_name: str) -> tuple[float, float, float]:
+            m = re.search(
+                rf"const\s+{re.escape(const_name)}\s*:\s*\[f32;\s*3\]\s*=\s*\[([^\]]+)\];",
+                config_rs,
+            )
+            self.assertIsNotNone(m, f"Missing {const_name} in config.rs")
+            vals = []
+            for part in m.group(1).split(","):
+                part = part.strip()
+                if "/" in part:
+                    num, den = part.split("/")
+                    vals.append(float(num.strip()) / float(den.strip()))
+                else:
+                    vals.append(float(part))
+            self.assertEqual(len(vals), 3)
+            return (vals[0], vals[1], vals[2])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            linux_dir = Path(tmp) / "linux"
+            we_dir = Path(tmp) / "we"
+            emit_all(CORE_PATH, ATLAS_JSON, linux_dir, we_dir)
+            we_frag = (we_dir / "swirl.frag").read_text(encoding="utf-8")
+
+        fn_start = we_frag.index("void resolveWePalette(")
+        fn_body = we_frag[fn_start : we_frag.index("int resolveWeLogoSlot(", fn_start)]
+
+        vec3_pat = r"vec3\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)\s*\)"
+        block_checks = [
+            ("if (preset == 1)", "RGB_WEBDEV_TO", "RGB_WEBDEV_FROM"),
+            ("else if (preset == 2)", "RGB_DATA_AI_TO", "RGB_DATA_AI_FROM"),
+            ("else if (preset == 3)", "RGB_CYBERSEC_TO", "RGB_CYBERSEC_FROM"),
+            ("else if (preset == 4)", "RGB_OLED_DARK_TO", "RGB_OLED_DARK_FROM"),
+            ("} else {\n        // KNPiMI default", "RGB_KNPIMI_TO", "RGB_KNPIMI_FROM"),
+        ]
+        for marker, rust_to, rust_from in block_checks:
+            idx = fn_body.index(marker)
+            snippet = fn_body[idx : idx + 220]
+            to_m = re.search(rf"colTo\s*=\s*{vec3_pat};", snippet)
+            from_m = re.search(rf"colFrom\s*=\s*{vec3_pat};", snippet)
+            self.assertIsNotNone(to_m, f"Missing colTo for {marker}")
+            self.assertIsNotNone(from_m, f"Missing colFrom for {marker}")
+            we_to = tuple(float(v) for v in to_m.groups())
+            we_from = tuple(float(v) for v in from_m.groups())
+            exp_to = parse_rust_rgb(rust_to)
+            exp_from = parse_rust_rgb(rust_from)
+            for c in range(3):
+                self.assertAlmostEqual(
+                    we_to[c], exp_to[c], delta=1e-5, msg=f"{marker} colTo[{c}] mismatch"
+                )
+                self.assertAlmostEqual(
+                    we_from[c], exp_from[c], delta=1e-5, msg=f"{marker} colFrom[{c}] mismatch"
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

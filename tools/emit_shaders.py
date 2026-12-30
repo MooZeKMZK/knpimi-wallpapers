@@ -214,12 +214,12 @@ int weRoundInt(float v) {
 
 void resolveWePalette(int preset, out vec3 colFrom, out vec3 colTo) {
     if (preset == 1) {
-        // WebDev
-        colTo = vec3(0.062745, 0.164706, 0.298039);
+        // WebDev (#061224 -> #2e64ae)
+        colTo = vec3(0.023529, 0.070588, 0.141176);
         colFrom = vec3(0.180392, 0.392157, 0.682353);
     } else if (preset == 2) {
-        // Data and AI
-        colTo = vec3(0.168627, 0.094118, 0.188235);
+        // Data and AI (#301042 -> #9f64a6)
+        colTo = vec3(0.188235, 0.062745, 0.258824);
         colFrom = vec3(0.623529, 0.392157, 0.650980);
     } else if (preset == 3) {
         // CyberSec

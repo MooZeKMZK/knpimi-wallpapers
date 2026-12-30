@@ -35,13 +35,19 @@ Wallpaper Engine controls the master render cadence globally rather than from in
 
 ## Opening in Windows Wallpaper Engine Editor
 
-Authoring and static validation happen on Linux, while final Workshop publishing and Android `.mpkg` packaging require opening this folder once in the Windows Wallpaper Engine desktop app:
+Authoring and static validation happen on Linux, while final Workshop publishing and Android `.mpkg` packaging require opening this folder once in the Windows Wallpaper Engine desktop app.
 
-1. Copy the entire `wallpaper-engine/` directory to your Windows machine.
-2. Open **Wallpaper Engine** → **Wallpaper Editor** (`Create Wallpaper`).
-3. Choose **Open Wallpaper** (or **File → Open**) and select `wallpaper-engine/project.json`.
-4. Confirm the texture import for `materials/logo_atlas.png` uses **Clamp UV** (`clamp`) with **Mipmaps enabled** (BC3/DXT5 on desktop, ETC2/ASTC on Android).
-5. Verify both **Desktop (16:9 / 21:9)** preview (horizontal `PL`/`EN` logo, smooth pointer orb) and **Mobile / Portrait (9:20)** preview (auto-switched 1:1 sygnet, circular swirl/orb, 1.5s fade-out after touch).
+> **Note:** Wallpaper Engine Editor's **File → Open** does **not** show a Windows file picker — it only lists project folders placed directly inside Wallpaper Engine's `projects\myprojects\` directory.
+
+1. Open Wallpaper Engine's installation directory on Windows (default: `C:\Program Files (x86)\Steam\steamapps\common\wallpaper_engine\`, or in **Steam** right-click **Wallpaper Engine** → **Manage → Browse local files**) and navigate into `projects\myprojects\`.
+2. Copy the `wallpaper-engine/` folder into `projects\myprojects\` as its own subfolder (for example `projects\myprojects\knpimi-dithered-swirl\`) so that `project.json` sits directly inside it:
+   `...\wallpaper_engine\projects\myprojects\knpimi-dithered-swirl\project.json`
+3. Restart Wallpaper Engine completely (right-click its system tray icon → **Quit**, then relaunch) so it scans the new folder.
+4. Open the project in the Editor either way:
+   - Open **Wallpaper Engine** → **Wallpaper Editor** (`Create Wallpaper`) → **File → Open** (or the **Open Project** / **Recent Projects** screen) and select **KNPiMI Dithered Swirl**, **or**
+   - In the main Wallpaper Engine **Installed** tab, right-click **KNPiMI Dithered Swirl** → **Open in Editor**.
+5. Confirm the texture import for `materials/logo_atlas.png` uses **Clamp UV** (`clamp`) with **Mipmaps enabled** (BC3/DXT5 on desktop, ETC2/ASTC on Android).
+6. Verify both **Desktop (16:9 / 21:9)** preview (horizontal `PL`/`EN` logo, smooth pointer orb) and **Mobile / Portrait (9:20)** preview (auto-switched 1:1 sygnet, circular swirl/orb, 1.5s fade-out after touch).
 
 ## Exporting `.mpkg` for Android 17 & Publishing to Steam Workshop
 
