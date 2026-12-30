@@ -6,9 +6,10 @@ It renders the exact 3-layer counter-rotating analytical conic swirl + 4×4 Baye
 
 ## User Settings
 
-All 14 properties are exposed directly in Wallpaper Engine's customization sidebar:
+All 15 properties are exposed directly in Wallpaper Engine's customization sidebar:
 
 - **Palette Preset (`palette_preset`):** `KNPiMI` *(default)*, `WebDev`, `Data&AI`, `CyberSec`, `OLED Dark`, `Custom`
+- **Background Shape (`shape`):** `Swirl (Conic)` *(default)*, `Spiral (Vortex)`, `Warped Ribbons`, `Moire Ripples`, `Metaballs`, `Aurora Waves`
 - **Custom Colors (`color_from`, `color_to`):** Shown when `Palette Preset` is `Custom` (defaults `#9f64a6` / `#2e64ae`)
 - **Club Logo (`logo_brand`):** `Auto (Match Preset)` *(default; follows section preset, falling back to `KNPiMI` on `OLED Dark` / `Custom`)*, `KNPiMI`, `WebDev`, `Data&AI`, `CyberSec`, `None`
 - **Logo Language (`logo_language`):** `PL` *(default)* or `EN` (for horizontal widescreen logos)

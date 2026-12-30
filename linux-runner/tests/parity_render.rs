@@ -1,5 +1,7 @@
 use std::f64::consts::TAU;
-use swirl_wallpaper::config::{Config, LogoBrandSetting, LogoLanguage, PalettePreset};
+use swirl_wallpaper::config::{
+    BackgroundShape, Config, LogoBrandSetting, LogoLanguage, PalettePreset,
+};
 use swirl_wallpaper::headless::{render_frame_to_file, render_offscreen_rgba};
 use tempfile::TempDir;
 
@@ -505,4 +507,124 @@ fn test_oled_dark_has_pure_black_band_and_pixelated_logo_mode() {
     render_frame_to_file(&crisp_cfg, 320, 180, 6.0, &jpg_path).expect("save jpg");
     assert_eq!(image::image_dimensions(&png_path).expect("png dims"), (320, 180));
     assert_eq!(image::image_dimensions(&jpg_path).expect("jpg dims"), (320, 180));
+}
+
+fn band_index(px: &[u8], bands: &[[u8; 3]; 4], tol: u8) -> Option<usize> {
+    bands.iter().position(|b| {
+        px[0].abs_diff(b[0]) <= tol && px[1].abs_diff(b[1]) <= tol && px[2].abs_diff(b[2]) <= tol
+    })
+}
+
+#[test]
+fn test_all_background_shapes_palette_loop_oled_orb_and_distinctness() {
+    let shapes = [
+        BackgroundShape::Swirl,
+        BackgroundShape::Spiral,
+        BackgroundShape::Warped,
+        BackgroundShape::Moire,
+        BackgroundShape::Metaballs,
+        BackgroundShape::Aurora,
+    ];
+    let knpimi_bands = palette_bands([0x9f, 0x64, 0xa6], [0x2e, 0x64, 0xae]);
+    let oled_bands = palette_bands([0x5c, 0x3a, 0x66], [0x00, 0x00, 0x00]);
+
+    let mut desktop_frames: Vec<(BackgroundShape, Vec<u8>)> = Vec::with_capacity(shapes.len());
+
+    for &shape in &shapes {
+        let cfg = Config {
+            shape,
+            logo_brand: LogoBrandSetting::None,
+            ..Default::default()
+        };
+
+        // 1. Desktop 16:9 and Portrait 9:20: strictly 4-band KNPiMI palette + all 4 bands hit
+        for (label, w, h) in [("desktop_16x9", 640u32, 360u32), ("portrait_9x20", 360u32, 800u32)] {
+            let rgba = render_offscreen_rgba(&cfg, w, h, 12.5, None)
+                .unwrap_or_else(|e| panic!("{shape:?} {label} render failed: {e}"));
+            let mut counts = [0usize; 4];
+            for (idx, px) in rgba.as_chunks::<4>().0.iter().enumerate() {
+                assert_eq!(px[3], 255, "{shape:?} {label} pixel {idx} must be opaque");
+                let b = band_index(px, &knpimi_bands, 1).unwrap_or_else(|| {
+                    panic!(
+                        "{shape:?} {label} pixel {idx} ({:?}) outside 4-band palette {knpimi_bands:?}",
+                        &px[..3]
+                    )
+                });
+                counts[b] += 1;
+            }
+            for (band_id, &count) in counts.iter().enumerate() {
+                assert!(
+                    count >= 100,
+                    "{shape:?} {label} band {band_id} underrepresented: counts={counts:?}"
+                );
+            }
+            if w == 640 {
+                desktop_frames.push((shape, rgba));
+            }
+        }
+
+        // 2. Seamless 360s loop: t=0.0 is bit-identical to t=360.0
+        let f0 = render_offscreen_rgba(&cfg, 320, 180, 0.0, None).expect("t=0");
+        let f360 = render_offscreen_rgba(&cfg, 320, 180, 360.0, None).expect("t=360");
+        assert_eq!(
+            f0, f360,
+            "{shape:?}: frames at t=0.0 and t=360.0 must be bit-identical"
+        );
+
+        // 3. OLED Dark renders strictly within OLED Dark palette with substantial pure #000000
+        let oled_cfg = Config {
+            palette_preset: PalettePreset::OledDark,
+            shape,
+            logo_brand: LogoBrandSetting::None,
+            ..Default::default()
+        };
+        let oled = render_offscreen_rgba(&oled_cfg, 320, 180, 6.0, None).expect("oled render");
+        let mut pure_black = 0usize;
+        for px in oled.as_chunks::<4>().0 {
+            assert!(
+                matches_any_band(px, &oled_bands, 1),
+                "{shape:?} OLED pixel {:?} outside {oled_bands:?}",
+                &px[..3]
+            );
+            if px[0] == 0 && px[1] == 0 && px[2] == 0 {
+                pure_black += 1;
+            }
+        }
+        assert!(
+            pure_black > 500,
+            "{shape:?} OLED Dark must render >500 pure #000000 pixels, found {pure_black}"
+        );
+
+        // 4. Interactive pointer orb visibly affects rendered output
+        let no_orb = render_offscreen_rgba(&oled_cfg, 320, 180, 6.0, Some((0.2, 0.2, 0.0)))
+            .expect("no orb");
+        let with_orb = render_offscreen_rgba(&oled_cfg, 320, 180, 6.0, Some((0.2, 0.2, 1.0)))
+            .expect("with orb");
+        assert_ne!(
+            no_orb, with_orb,
+            "{shape:?}: pointer orb must visibly brighten frame"
+        );
+    }
+
+    // 5. All 6 shapes are visually distinct from every other shape (>5% differing pixels)
+    let total_pixels = (640 * 360) as usize;
+    for i in 0..desktop_frames.len() {
+        for j in (i + 1)..desktop_frames.len() {
+            let (s_a, ref buf_a) = desktop_frames[i];
+            let (s_b, ref buf_b) = desktop_frames[j];
+            let diff_px = buf_a
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(buf_b.as_chunks::<4>().0.iter())
+                .filter(|(a, b)| a != b)
+                .count();
+            let diff_ratio = diff_px as f64 / total_pixels as f64;
+            assert!(
+                diff_ratio > 0.05,
+                "{s_a:?} and {s_b:?} are too similar: only {:.2}% pixels differ",
+                diff_ratio * 100.0
+            );
+        }
+    }
 }

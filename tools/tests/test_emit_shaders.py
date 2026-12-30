@@ -17,6 +17,7 @@ ATLAS_JSON = REPO_ROOT / "shaders" / "atlas_layout.json"
 
 WE_REQUIRED_UNIFORMS = (
     "u_palette_preset",
+    "u_shape",
     "u_color_from",
     "u_color_to",
     "u_pixel_size",
@@ -62,7 +63,10 @@ class TestEmitShaders(unittest.TestCase):
             self.assertTrue(frag.is_file())
 
             self.assertIn("#version 300 es", vert.read_text(encoding="utf-8"))
-            self.assertIn("#version 300 es", frag.read_text(encoding="utf-8"))
+            frag_src = frag.read_text(encoding="utf-8")
+            self.assertIn("#version 300 es", frag_src)
+            self.assertIn("uniform int u_shape;", frag_src)
+            self.assertIn("evalBackgroundInv(", frag_src)
 
             for shader_path in (vert, frag):
                 res = subprocess.run(

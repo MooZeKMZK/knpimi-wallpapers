@@ -102,6 +102,49 @@ impl PalettePreset {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum BackgroundShape {
+    #[default]
+    #[serde(alias = "Swirl", alias = "SWIRL", alias = "conic", alias = "Conic")]
+    Swirl,
+    #[serde(alias = "Spiral", alias = "SPIRAL")]
+    Spiral,
+    #[serde(alias = "Warped", alias = "WARPED")]
+    Warped,
+    #[serde(alias = "Moire", alias = "MOIRE")]
+    Moire,
+    #[serde(alias = "Metaballs", alias = "METABALLS")]
+    Metaballs,
+    #[serde(alias = "Aurora", alias = "AURORA")]
+    Aurora,
+}
+
+impl BackgroundShape {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BackgroundShape::Swirl => "swirl",
+            BackgroundShape::Spiral => "spiral",
+            BackgroundShape::Warped => "warped",
+            BackgroundShape::Moire => "moire",
+            BackgroundShape::Metaballs => "metaballs",
+            BackgroundShape::Aurora => "aurora",
+        }
+    }
+
+    /// Maps background shape to shader uniform `u_shape` (`0..=5`).
+    pub fn as_uniform(self) -> i32 {
+        match self {
+            BackgroundShape::Swirl => 0,
+            BackgroundShape::Spiral => 1,
+            BackgroundShape::Warped => 2,
+            BackgroundShape::Moire => 3,
+            BackgroundShape::Metaballs => 4,
+            BackgroundShape::Aurora => 5,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LogoBrandSetting {
     #[default]
     #[serde(alias = "Auto", alias = "AUTO")]
@@ -327,6 +370,7 @@ impl BackendChoice {
 #[serde(default)]
 pub struct Config {
     pub palette_preset: PalettePreset,
+    pub shape: BackgroundShape,
     pub color_from: String,
     pub color_to: String,
     pub logo_brand: LogoBrandSetting,
@@ -348,6 +392,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             palette_preset: PalettePreset::Knpimi,
+            shape: BackgroundShape::Swirl,
             color_from: DEFAULT_COLOR_FROM.to_string(),
             color_to: DEFAULT_COLOR_TO.to_string(),
             logo_brand: LogoBrandSetting::Auto,
@@ -496,6 +541,7 @@ impl Config {
         format!(
             concat!(
                 "palette_preset = \"{}\"\n",
+                "shape = \"{}\"\n",
                 "color_from = {}\n",
                 "color_to = {}\n",
                 "logo_brand = \"{}\"\n",
@@ -513,6 +559,7 @@ impl Config {
                 "backend = \"{}\"\n",
             ),
             self.palette_preset.as_str(),
+            self.shape.as_str(),
             color_from,
             color_to,
             self.logo_brand.as_str(),
@@ -786,6 +833,7 @@ mod tests {
     fn test_default_config_values() {
         let cfg = Config::default();
         assert_eq!(cfg.palette_preset, PalettePreset::Knpimi);
+        assert_eq!(cfg.shape, BackgroundShape::Swirl);
         assert_eq!(cfg.color_from, "#9f64a6");
         assert_eq!(cfg.color_to, "#2e64ae");
         assert_eq!(cfg.logo_brand, LogoBrandSetting::Auto);
@@ -917,6 +965,40 @@ mod tests {
             cfg.logo_language = LogoLanguage::En;
             assert_eq!(cfg.resolve_logo_slot(1920, 1080), 8 + idx);
         }
+    }
+
+    #[test]
+    fn test_background_shape_parsing_uniforms_and_defaults() {
+        let cases = [
+            ("swirl", BackgroundShape::Swirl, 0),
+            ("conic", BackgroundShape::Swirl, 0),
+            ("Swirl", BackgroundShape::Swirl, 0),
+            ("spiral", BackgroundShape::Spiral, 1),
+            ("Spiral", BackgroundShape::Spiral, 1),
+            ("warped", BackgroundShape::Warped, 2),
+            ("Warped", BackgroundShape::Warped, 2),
+            ("moire", BackgroundShape::Moire, 3),
+            ("Moire", BackgroundShape::Moire, 3),
+            ("metaballs", BackgroundShape::Metaballs, 4),
+            ("Metaballs", BackgroundShape::Metaballs, 4),
+            ("aurora", BackgroundShape::Aurora, 5),
+            ("Aurora", BackgroundShape::Aurora, 5),
+        ];
+        for (raw, expected, uniform) in cases {
+            let toml = format!("shape = \"{raw}\"");
+            let (cfg, warnings) = Config::from_toml_str(&toml).expect("valid shape");
+            assert!(warnings.is_empty(), "unexpected warnings for {raw}: {warnings:?}");
+            assert_eq!(cfg.shape, expected);
+            assert_eq!(cfg.shape.as_uniform(), uniform);
+        }
+
+        // Backwards compatibility: existing configs without `shape` default to Swirl.
+        let (legacy, legacy_warns) =
+            Config::from_toml_str("palette_preset = \"cybersec\"\n").expect("legacy config");
+        assert!(legacy_warns.is_empty());
+        assert_eq!(legacy.shape, BackgroundShape::Swirl);
+
+        assert!(Config::from_toml_str("shape = \"unknown_shape\"").is_err());
     }
 
     #[test]
@@ -1078,6 +1160,7 @@ mod tests {
 
         let custom = Config {
             palette_preset: PalettePreset::Custom,
+            shape: BackgroundShape::Metaballs,
             color_from: "#12ab34".to_string(),
             color_to: "#fedcba".to_string(),
             logo_brand: LogoBrandSetting::Cybersec,
