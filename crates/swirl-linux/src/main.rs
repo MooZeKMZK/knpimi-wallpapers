@@ -5,12 +5,15 @@ use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use swirl_core::config::{
-    parse_hex_color, FpsMode, LogoBrandSetting, LogoLanguage, LogoLayout, LogoPosition,
-    PalettePreset,
+    parse_hex_color, CoreConfig, FpsMode, LogoBrandSetting, LogoLanguage, LogoLayout,
+    LogoPosition, PalettePreset,
 };
+use swirl_desktop_ui::{run_settings_window, PlatformExtra, SingleInstanceGuard};
 use swirl_linux::config::{BackendChoice, LinuxConfig};
 use swirl_linux::pid::{self, ReloadStatus};
 use swirl_linux::{headless, preview, wayland, x11};
+
+const LINUX_BACKENDS: &[&str] = &["auto", "wayland", "x11"];
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum CliBackend {
@@ -169,6 +172,8 @@ enum Commands {
     Set(SetArgs),
     /// Print the current effective TOML configuration
     Show(ShowArgs),
+    /// Open the graphical settings window
+    Settings(SettingsArgs),
 }
 
 #[derive(Debug, Args)]
@@ -260,6 +265,13 @@ struct SetArgs {
 
 #[derive(Debug, Args)]
 struct ShowArgs {
+    /// Path to TOML configuration file (defaults to $XDG_CONFIG_HOME/swirl-wallpaper/config.toml)
+    #[arg(long)]
+    config: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+struct SettingsArgs {
     /// Path to TOML configuration file (defaults to $XDG_CONFIG_HOME/swirl-wallpaper/config.toml)
     #[arg(long)]
     config: Option<PathBuf>,
@@ -358,6 +370,10 @@ struct Cli {
     /// Elapsed time in seconds for --render-frame (loops every 360s)
     #[arg(long, default_value_t = 0.0)]
     time: f32,
+
+    /// Disable the StatusNotifierItem system tray icon
+    #[arg(long)]
+    no_tray: bool,
 }
 
 fn parse_size(s: &str) -> Result<(u32, u32), String> {
@@ -549,11 +565,65 @@ fn run_show(args: ShowArgs, fallback_config: Option<PathBuf>) -> Result<(), Stri
     Ok(())
 }
 
+fn run_settings(args: SettingsArgs, fallback_config: Option<PathBuf>) -> Result<(), String> {
+    let _guard = match SingleInstanceGuard::acquire("swirl-wallpaper-settings")? {
+        Some(guard) => guard,
+        None => return Ok(()),
+    };
+
+    let (config_path, config) = load_effective_config(args.config.or(fallback_config));
+    let save_path = config_path
+        .or_else(LinuxConfig::default_config_path)
+        .ok_or_else(|| {
+            "could not determine config path (set --config, XDG_CONFIG_HOME, or HOME)".to_string()
+        })?;
+
+    let backend_idx = match config.backend {
+        BackendChoice::Auto => 0,
+        BackendChoice::Wayland => 1,
+        BackendChoice::X11 => 2,
+    };
+    let extra = PlatformExtra::Linux {
+        backend_label: "Backend",
+        backend_idx,
+        backends: LINUX_BACKENDS,
+    };
+
+    run_settings_window(
+        "Swirl Wallpaper Settings",
+        config.core,
+        extra,
+        move |core: &CoreConfig, extra: &PlatformExtra| -> Result<(), String> {
+            let backend = match extra {
+                PlatformExtra::Linux { backend_idx, .. } => match backend_idx {
+                    1 => BackendChoice::Wayland,
+                    2 => BackendChoice::X11,
+                    _ => BackendChoice::Auto,
+                },
+                _ => BackendChoice::Auto,
+            };
+            let next = LinuxConfig {
+                core: core.clone(),
+                backend,
+            };
+            next.save_atomic(&save_path).map_err(|err| {
+                format!(
+                    "failed to save config `{}`: {err}",
+                    save_path.display()
+                )
+            })?;
+            let _ = pid::reload_running_daemon(&pid::default_pid_path());
+            Ok(())
+        },
+    )
+}
+
 fn run(cli: Cli) -> Result<(), String> {
     if let Some(cmd) = cli.command {
         return match cmd {
             Commands::Set(args) => run_set(args, cli.config),
             Commands::Show(args) => run_show(args, cli.config),
+            Commands::Settings(args) => run_settings(args, cli.config),
         };
     }
 
@@ -628,22 +698,22 @@ fn run(cli: Cli) -> Result<(), String> {
     let has_x11 = env::var_os("DISPLAY").is_some_and(|v| !v.is_empty());
 
     match config.backend {
-        BackendChoice::Wayland => wayland::run_wayland(config_path, config),
-        BackendChoice::X11 => x11::run_x11(config_path, config),
+        BackendChoice::Wayland => wayland::run_wayland(config_path, config, cli.no_tray),
+        BackendChoice::X11 => x11::run_x11(config_path, config, cli.no_tray),
         BackendChoice::Auto => {
             if has_wayland {
-                match wayland::run_wayland(config_path.clone(), config.clone()) {
+                match wayland::run_wayland(config_path.clone(), config.clone(), cli.no_tray) {
                     Ok(()) => Ok(()),
                     Err(wl_err) if has_x11 => {
                         eprintln!(
                             "swirl-wallpaper: warning: Wayland backend failed ({wl_err}); falling back to X11"
                         );
-                        x11::run_x11(config_path, config)
+                        x11::run_x11(config_path, config, cli.no_tray)
                     }
                     Err(wl_err) => Err(wl_err),
                 }
             } else if has_x11 {
-                x11::run_x11(config_path, config)
+                x11::run_x11(config_path, config, cli.no_tray)
             } else {
                 Err(
                     "no Wayland (WAYLAND_DISPLAY) or X11 (DISPLAY) session detected; use --render-frame for headless output"

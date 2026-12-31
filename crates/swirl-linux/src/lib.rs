@@ -3,6 +3,7 @@ pub mod headless;
 pub mod pid;
 pub mod power;
 pub mod preview;
+pub mod tray;
 pub mod wayland;
 pub mod x11;
 

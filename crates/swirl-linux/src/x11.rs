@@ -2,6 +2,7 @@ use crate::config::LinuxConfig;
 use crate::pid::PidFile;
 use crate::power::{read_power_source, PowerSource};
 use crate::signals::SignalWatcher;
+use crate::tray::TrayHandle;
 use swirl_core::fps::{FpsController, PointerState};
 use swirl_core::gl_renderer::{GlRenderer, RenderParams};
 use khronos_egl as egl;
@@ -375,7 +376,11 @@ impl Drop for X11EglWindow {
 }
 
 /// Runs the X11 desktop-window fallback wallpaper with `VisibilityNotify` occlusion pausing.
-pub fn run_x11(config_path: Option<PathBuf>, initial: LinuxConfig) -> Result<(), String> {
+pub fn run_x11(
+    config_path: Option<PathBuf>,
+    initial: LinuxConfig,
+    no_tray: bool,
+) -> Result<(), String> {
     let config_path = config_path.or_else(LinuxConfig::default_config_path);
     let mut win = X11EglWindow::create(1280, 720, true, "swirl-wallpaper")?;
     let signals = SignalWatcher::install()?;
@@ -392,6 +397,12 @@ pub fn run_x11(config_path: Option<PathBuf>, initial: LinuxConfig) -> Result<(),
     let root = unsafe { (win.xlib.XRootWindow)(win.dpy, screen) };
 
     let mut config = initial;
+    let tray = if no_tray {
+        None
+    } else {
+        TrayHandle::spawn(config_path.clone(), config.clone())
+    };
+
     let mut fps_ctrl = FpsController::new(config.core.fps_mode);
     let mut pointer_state = PointerState::new();
     let start_time = Instant::now();
@@ -400,9 +411,21 @@ pub fn run_x11(config_path: Option<PathBuf>, initial: LinuxConfig) -> Result<(),
     let mut last_frame_time = Instant::now();
     let mut has_rendered = false;
     let mut needs_redraw = true;
+    let mut tray_quit = false;
+    let mut tray_reload = false;
 
-    while !signals.should_quit() {
-        if signals.take_reload() {
+    while !signals.should_quit() && !tray_quit {
+        if let Some(ref tray) = tray {
+            let ev = tray.drain_events();
+            tray_quit |= ev.quit;
+            tray_reload |= ev.reload;
+            if tray_quit {
+                break;
+            }
+        }
+
+        if signals.take_reload() || tray_reload {
+            tray_reload = false;
             if let Some(ref path) = config_path {
                 let (reloaded, warn) = LinuxConfig::reload_or_keep(&config, path);
                 if let Some(msg) = warn {
@@ -414,6 +437,9 @@ pub fn run_x11(config_path: Option<PathBuf>, initial: LinuxConfig) -> Result<(),
                     pointer_state.reset_pointer();
                 }
                 needs_redraw = true;
+                if let Some(ref tray) = tray {
+                    tray.update_config(&config);
+                }
             }
         }
 
@@ -509,8 +535,16 @@ pub fn run_x11(config_path: Option<PathBuf>, initial: LinuxConfig) -> Result<(),
         };
 
         unsafe { (win.xlib.XFlush)(win.dpy) };
-        if signals.should_quit() {
+        if let Some(ref tray) = tray {
+            let ev = tray.drain_events();
+            tray_quit |= ev.quit;
+            tray_reload |= ev.reload;
+        }
+        if signals.should_quit() || tray_quit {
             break;
+        }
+        if tray_reload {
+            continue;
         }
         if unsafe { (win.xlib.XPending)(win.dpy) } > 0 {
             continue;
@@ -527,15 +561,30 @@ pub fn run_x11(config_path: Option<PathBuf>, initial: LinuxConfig) -> Result<(),
                 events: libc::POLLIN,
                 revents: 0,
             },
+            libc::pollfd {
+                fd: tray.as_ref().map_or(-1, TrayHandle::read_fd),
+                events: libc::POLLIN,
+                revents: 0,
+            },
         ];
-        let ret = unsafe { libc::poll(pollfds.as_mut_ptr(), 2, timeout_ms) };
+        let nfds: libc::nfds_t = if tray.is_some() { 3 } else { 2 };
+        let ret = unsafe { libc::poll(pollfds.as_mut_ptr(), nfds, timeout_ms) };
         if ret < 0 {
             let err = std::io::Error::last_os_error();
             if err.raw_os_error() != Some(libc::EINTR) {
                 return Err(format!("poll() failed in X11 loop: {err}"));
             }
-        } else if ret > 0 && (pollfds[1].revents & libc::POLLIN) != 0 {
-            signals.drain();
+        } else {
+            if ret > 0 && (pollfds[1].revents & libc::POLLIN) != 0 {
+                signals.drain();
+            }
+            if ret > 0 && (pollfds[2].revents & libc::POLLIN) != 0 {
+                if let Some(ref tray) = tray {
+                    let ev = tray.drain_events();
+                    tray_quit |= ev.quit;
+                    tray_reload |= ev.reload;
+                }
+            }
         }
     }
 

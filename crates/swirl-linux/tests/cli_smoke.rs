@@ -168,6 +168,39 @@ fn test_cli_help_lists_all_flags() {
 }
 
 #[test]
+fn test_cli_help_lists_settings_subcommand_and_no_tray_flag() {
+    let output = Command::new(bin())
+        .arg("--help")
+        .output()
+        .expect("run --help");
+    assert!(output.status.success(), "--help must exit 0");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("settings"),
+        "--help output missing `settings` subcommand:\n{stdout}"
+    );
+    assert!(
+        stdout.contains("--no-tray"),
+        "--help output missing `--no-tray` flag:\n{stdout}"
+    );
+
+    let settings_help = Command::new(bin())
+        .args(["settings", "--help"])
+        .output()
+        .expect("run settings --help");
+    assert!(
+        settings_help.status.success(),
+        "settings --help must exit 0: stderr={}",
+        String::from_utf8_lossy(&settings_help.stderr)
+    );
+    let settings_stdout = String::from_utf8_lossy(&settings_help.stdout);
+    assert!(
+        settings_stdout.contains("--config"),
+        "settings --help output missing `--config` flag:\n{settings_stdout}"
+    );
+}
+
+#[test]
 fn test_cli_invalid_size_reports_clear_error() {
     let dir = TempDir::new().expect("tempdir");
     let out_path = dir.path().join("bad.png");
