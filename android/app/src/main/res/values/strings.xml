@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Swirl Wallpaper</string>
+    <string name="wallpaper_label">KNPiMI Swirl</string>
+    <string name="wallpaper_author">KNPiMI</string>
+    <string name="wallpaper_description">Dithered procedural swirl live wallpaper with responsive KNPiMI branding.</string>
+</resources>
