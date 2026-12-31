@@ -7,9 +7,16 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.launch
 
 object SwirlDefaults {
     const val COLOR_FROM = "#9f64a6"
@@ -397,38 +404,102 @@ data class SwirlConfig(
 
 class ConfigStore(private val configFile: File) {
     private val mutableConfig = MutableStateFlow(loadInitial())
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val persistLock = Any()
+    private val fileWriteLock = Any()
+    private var pendingPersistJob: Job? = null
+    private var currentGeneration = 0L
+    private var persistedGeneration = 0L
+
     val configFlow: StateFlow<SwirlConfig> = mutableConfig.asStateFlow()
 
     fun current(): SwirlConfig = mutableConfig.value
 
     fun reloadFromDisk(): SwirlConfig {
+        synchronized(persistLock) {
+            if (persistedGeneration < currentGeneration) {
+                return mutableConfig.value
+            }
+        }
         val loaded = readFromFile(configFile)
-        mutableConfig.value = loaded
-        return loaded
+        synchronized(persistLock) {
+            if (persistedGeneration >= currentGeneration) {
+                mutableConfig.value = loaded
+            }
+            return mutableConfig.value
+        }
     }
 
-    fun update(transform: (SwirlConfig) -> SwirlConfig): SwirlConfig {
-        val next = transform(mutableConfig.value).clamped()
-        save(next)
+    fun update(immediate: Boolean = false, transform: (SwirlConfig) -> SwirlConfig): SwirlConfig {
+        val next = mutableConfig.updateAndGet { current -> transform(current).clamped() }
+        schedulePersist(immediate = immediate)
         return next
     }
 
-    fun save(config: SwirlConfig) {
+    fun save(config: SwirlConfig, immediate: Boolean = true) {
         val safe = config.clamped()
-        writeAtomic(configFile, safe.toTomlString())
         mutableConfig.value = safe
+        schedulePersist(immediate = immediate)
     }
 
-    fun resetToDefaults(): SwirlConfig {
-        val defaults = SwirlConfig()
-        save(defaults)
-        return defaults
+    fun resetToDefaults(): SwirlConfig = update(immediate = true) { SwirlConfig() }
+
+    fun flushSync() {
+        val hasPending = synchronized(persistLock) {
+            pendingPersistJob?.cancel()
+            pendingPersistJob = null
+            persistedGeneration < currentGeneration
+        }
+        if (hasPending) {
+            flushPendingWrite()
+        }
+    }
+
+    private fun schedulePersist(immediate: Boolean) {
+        synchronized(persistLock) {
+            currentGeneration += 1L
+            pendingPersistJob?.cancel()
+            pendingPersistJob = ioScope.launch {
+                if (!immediate) {
+                    delay(PERSIST_DEBOUNCE_MS)
+                }
+                flushPendingWrite()
+            }
+        }
+    }
+
+    private fun flushPendingWrite() {
+        synchronized(fileWriteLock) {
+            while (true) {
+                val snapshotGen: Long
+                val snapshotCfg: SwirlConfig
+                synchronized(persistLock) {
+                    if (persistedGeneration >= currentGeneration) {
+                        return
+                    }
+                    snapshotGen = currentGeneration
+                    snapshotCfg = mutableConfig.value
+                }
+                try {
+                    writeAtomic(configFile, snapshotCfg.toTomlString())
+                    synchronized(persistLock) {
+                        if (snapshotGen > persistedGeneration) {
+                            persistedGeneration = snapshotGen
+                        }
+                    }
+                } catch (_: Exception) {
+                    // Leave persistedGeneration behind so a later save/flush retries.
+                    return
+                }
+            }
+        }
     }
 
     private fun loadInitial(): SwirlConfig = readFromFile(configFile)
 
     companion object {
         const val CONFIG_FILE_NAME = "config.toml"
+        const val PERSIST_DEBOUNCE_MS = 150L
 
         @Volatile
         private var instance: ConfigStore? = null

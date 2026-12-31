@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.PowerManager
+import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
 import android.view.MotionEvent
 import android.view.SurfaceHolder
@@ -14,7 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
-internal fun Context.isOnBatteryOrPowerSave(): Boolean {
+internal fun Context.queryOnBatteryOrPowerSave(): Boolean {
     val powerManager = getSystemService(PowerManager::class.java)
     if (powerManager?.isPowerSaveMode == true) {
         return true
@@ -28,6 +29,32 @@ internal fun Context.isOnBatteryOrPowerSave(): Boolean {
     }
     val batteryManager = getSystemService(BatteryManager::class.java)
     return batteryManager?.isCharging != true
+}
+
+internal class PowerStatusCache(context: Context) {
+    private val appContext = context.applicationContext
+
+    @Volatile
+    private var lastPollElapsedMs = Long.MIN_VALUE
+
+    @Volatile
+    private var cachedOnBattery = false
+
+    fun isOnBatteryOrPowerSave(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        val last = lastPollElapsedMs
+        if (last != Long.MIN_VALUE && now - last in 0L until POWER_POLL_INTERVAL_MS) {
+            return cachedOnBattery
+        }
+        val fresh = appContext.queryOnBatteryOrPowerSave()
+        cachedOnBattery = fresh
+        lastPollElapsedMs = now
+        return fresh
+    }
+
+    companion object {
+        private const val POWER_POLL_INTERVAL_MS = 2_000L
+    }
 }
 
 class SwirlWallpaperService : WallpaperService() {
@@ -46,9 +73,10 @@ class SwirlWallpaperService : WallpaperService() {
 
             configStore = ConfigStore.getInstance(applicationContext)
             val initialConfig = configStore.reloadFromDisk()
+            val powerStatusCache = PowerStatusCache(applicationContext)
             renderer = SwirlEglRenderer(
                 initialConfigToml = initialConfig.toTomlString(),
-                onBatteryProvider = { applicationContext.isOnBatteryOrPowerSave() },
+                onBatteryProvider = { powerStatusCache.isOnBatteryOrPowerSave() },
             )
             renderer.start()
 

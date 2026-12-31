@@ -7,7 +7,7 @@ use jni::JNIEnv;
 use khronos_egl as egl;
 use swirl_core::config::CoreConfig;
 
-type EglInstance = egl::DynamicInstance<egl::EGL1_5>;
+type EglInstance = egl::DynamicInstance<egl::EGL1_0>;
 
 struct AndroidHandle {
     engine: SwirlEngine,

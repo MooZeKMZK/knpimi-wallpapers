@@ -10,6 +10,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -74,7 +75,10 @@ private val SwirlColorScheme = darkColorScheme(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
 
         val configStore = ConfigStore.getInstance(applicationContext)
         configStore.reloadFromDisk()
@@ -99,10 +103,11 @@ private fun SwirlSettingsScreen(configStore: ConfigStore) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val config by configStore.configFlow.collectAsState()
 
+    val powerStatusCache = remember(context) { PowerStatusCache(context) }
     val renderer = remember {
         SwirlEglRenderer(
             initialConfigToml = configStore.current().toTomlString(),
-            onBatteryProvider = { context.isOnBatteryOrPowerSave() },
+            onBatteryProvider = { powerStatusCache.isOnBatteryOrPowerSave() },
         )
     }
 
@@ -110,17 +115,21 @@ private fun SwirlSettingsScreen(configStore: ConfigStore) {
         renderer.updateConfig(config.toTomlString())
     }
 
-    DisposableEffect(lifecycleOwner, renderer) {
+    DisposableEffect(lifecycleOwner, renderer, configStore) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> renderer.setOccluded(false)
-                Lifecycle.Event.ON_PAUSE -> renderer.setOccluded(true)
+                Lifecycle.Event.ON_PAUSE -> {
+                    configStore.flushSync()
+                    renderer.setOccluded(true)
+                }
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            configStore.flushSync()
             renderer.release()
         }
     }
@@ -159,7 +168,7 @@ private fun SwirlSettingsScreen(configStore: ConfigStore) {
                 PalettePreset.entries.forEach { preset ->
                     FilterChip(
                         selected = config.palettePreset == preset,
-                        onClick = { configStore.update { it.copy(palettePreset = preset) } },
+                        onClick = { configStore.update(immediate = true) { it.copy(palettePreset = preset) } },
                         label = { Text(preset.label) },
                     )
                 }
@@ -169,12 +178,16 @@ private fun SwirlSettingsScreen(configStore: ConfigStore) {
                 CustomColorEditor(
                     label = "Color From",
                     hexValue = config.colorFrom,
-                    onHexCommit = { hex -> configStore.update { it.copy(colorFrom = hex) } },
+                    onHexCommit = { hex, immediate ->
+                        configStore.update(immediate = immediate) { it.copy(colorFrom = hex) }
+                    },
                 )
                 CustomColorEditor(
                     label = "Color To",
                     hexValue = config.colorTo,
-                    onHexCommit = { hex -> configStore.update { it.copy(colorTo = hex) } },
+                    onHexCommit = { hex, immediate ->
+                        configStore.update(immediate = immediate) { it.copy(colorTo = hex) }
+                    },
                 )
             }
 
@@ -188,7 +201,7 @@ private fun SwirlSettingsScreen(configStore: ConfigStore) {
                 LogoBrandSetting.entries.forEach { brand ->
                     FilterChip(
                         selected = config.logoBrand == brand,
-                        onClick = { configStore.update { it.copy(logoBrand = brand) } },
+                        onClick = { configStore.update(immediate = true) { it.copy(logoBrand = brand) } },
                         label = { Text(brand.label) },
                     )
                 }
@@ -200,7 +213,7 @@ private fun SwirlSettingsScreen(configStore: ConfigStore) {
                     LogoLanguage.entries.forEach { lang ->
                         FilterChip(
                             selected = config.logoLanguage == lang,
-                            onClick = { configStore.update { it.copy(logoLanguage = lang) } },
+                            onClick = { configStore.update(immediate = true) { it.copy(logoLanguage = lang) } },
                             label = { Text(lang.label) },
                         )
                     }
@@ -211,7 +224,7 @@ private fun SwirlSettingsScreen(configStore: ConfigStore) {
                     LogoLayout.entries.forEach { layout ->
                         FilterChip(
                             selected = config.logoLayout == layout,
-                            onClick = { configStore.update { it.copy(logoLayout = layout) } },
+                            onClick = { configStore.update(immediate = true) { it.copy(logoLayout = layout) } },
                             label = { Text(layout.label) },
                         )
                     }
@@ -225,7 +238,7 @@ private fun SwirlSettingsScreen(configStore: ConfigStore) {
                     LogoPosition.entries.forEach { pos ->
                         FilterChip(
                             selected = config.logoPosition == pos,
-                            onClick = { configStore.update { it.copy(logoPosition = pos) } },
+                            onClick = { configStore.update(immediate = true) { it.copy(logoPosition = pos) } },
                             label = { Text(pos.label) },
                         )
                     }
@@ -251,7 +264,7 @@ private fun SwirlSettingsScreen(configStore: ConfigStore) {
                     label = "Pixelated Logo",
                     checked = config.logoPixelated,
                     onCheckedChange = { checked ->
-                        configStore.update { it.copy(logoPixelated = checked) }
+                        configStore.update(immediate = true) { it.copy(logoPixelated = checked) }
                     },
                 )
             }
@@ -287,7 +300,7 @@ private fun SwirlSettingsScreen(configStore: ConfigStore) {
                 label = "Touch Orb",
                 checked = config.orbEnabled,
                 onCheckedChange = { checked ->
-                    configStore.update { it.copy(orbEnabled = checked) }
+                    configStore.update(immediate = true) { it.copy(orbEnabled = checked) }
                 },
             )
 
@@ -298,7 +311,7 @@ private fun SwirlSettingsScreen(configStore: ConfigStore) {
                 FpsMode.entries.forEach { mode ->
                     FilterChip(
                         selected = config.fpsMode == mode,
-                        onClick = { configStore.update { it.copy(fpsMode = mode) } },
+                        onClick = { configStore.update(immediate = true) { it.copy(fpsMode = mode) } },
                         label = { Text(mode.label) },
                     )
                 }
@@ -466,7 +479,7 @@ private fun IntSliderControl(
 private fun CustomColorEditor(
     label: String,
     hexValue: String,
-    onHexCommit: (String) -> Unit,
+    onHexCommit: (String, Boolean) -> Unit,
 ) {
     var hexDraft by remember(hexValue) { mutableStateOf(hexValue) }
     val parsedRgb = SwirlConfig.parseHexColorRgb(hexDraft)
@@ -497,7 +510,7 @@ private fun CustomColorEditor(
                 onValueChange = { input ->
                     hexDraft = input
                     if (SwirlConfig.isValidHexColor(input.trim())) {
-                        onHexCommit(input.trim().lowercase(Locale.ROOT))
+                        onHexCommit(input.trim().lowercase(Locale.ROOT), true)
                     }
                 },
                 label = { Text(label) },
@@ -518,7 +531,7 @@ private fun CustomColorEditor(
             onValueChange = { r ->
                 val updated = SwirlConfig.formatHexRgb(r, effectiveRgb.second, effectiveRgb.third)
                 hexDraft = updated
-                onHexCommit(updated)
+                onHexCommit(updated, false)
             },
         )
         RgbChannelSlider(
@@ -527,7 +540,7 @@ private fun CustomColorEditor(
             onValueChange = { g ->
                 val updated = SwirlConfig.formatHexRgb(effectiveRgb.first, g, effectiveRgb.third)
                 hexDraft = updated
-                onHexCommit(updated)
+                onHexCommit(updated, false)
             },
         )
         RgbChannelSlider(
@@ -536,7 +549,7 @@ private fun CustomColorEditor(
             onValueChange = { b ->
                 val updated = SwirlConfig.formatHexRgb(effectiveRgb.first, effectiveRgb.second, b)
                 hexDraft = updated
-                onHexCommit(updated)
+                onHexCommit(updated, false)
             },
         )
     }

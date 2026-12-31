@@ -352,6 +352,10 @@ class SwirlEglRenderer(
                         resizeNeeded = false
                         configUpdate = null
                     }
+                } else if (attachedSurface != null && attachedSurface?.isValid == false) {
+                    val invalidSurface = attachedSurface
+                    teardownSurface()
+                    failedSurface = invalidSurface
                 }
 
                 if (nativeHandle != 0L) {
@@ -375,16 +379,24 @@ class SwirlEglRenderer(
 
                 if (!canRender) {
                     lastTargetFps = 0
+                    lastFrameNanos = 0L
                     lock.withLock {
                         val surfaceSettled = pendingSurface === attachedSurface ||
-                            (pendingSurface != null && pendingSurface === failedSurface)
+                            (pendingSurface != null && pendingSurface === failedSurface) ||
+                            pendingWidth <= 0 ||
+                            pendingHeight <= 0
+                        val renderBlocked = occluded ||
+                            nativeHandle == 0L ||
+                            pendingWidth <= 0 ||
+                            pendingHeight <= 0 ||
+                            attachedSurface?.isValid != true
                         if (!shutdown &&
                             detachRequestSeq == detachCompletedSeq &&
                             surfaceSettled &&
                             !pendingResize &&
                             pendingConfigToml == null &&
                             !hasPendingTouch &&
-                            (occluded || nativeHandle == 0L || pendingWidth <= 0 || pendingHeight <= 0)
+                            renderBlocked
                         ) {
                             try {
                                 cond.await()
@@ -414,6 +426,7 @@ class SwirlEglRenderer(
                 lastTargetFps = targetFps
 
                 if (targetFps <= 0) {
+                    lastFrameNanos = 0L
                     lock.withLock {
                         if (!shutdown &&
                             detachRequestSeq == detachCompletedSeq &&
