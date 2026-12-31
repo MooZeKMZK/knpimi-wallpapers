@@ -17,6 +17,11 @@ REQUIRED_PROPERTIES: dict[str, dict[str, Any]] = {
         "default": "knpimi",
         "options": ["knpimi", "webdev", "data_ai", "cybersec", "oled_dark", "custom"],
     },
+    "shape": {
+        "type": "combo",
+        "default": "swirl",
+        "options": ["swirl", "spiral", "warped", "moire", "metaballs", "aurora"],
+    },
     "color_from": {
         "type": "color",
         "default": "0.6235 0.3922 0.6510",
@@ -312,7 +317,7 @@ def _validate_project_json(
             if not isinstance(val, bool):
                 errors.append(f"{ctx}: bool property 'value' must be boolean, got {val!r}")
 
-    # Validate the 14 required spec properties & defaults
+    # Validate the 15 required spec properties & defaults
     for name, spec in REQUIRED_PROPERTIES.items():
         if name not in props:
             errors.append(f"project.json: missing required user property '{name}'")

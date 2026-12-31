@@ -5,8 +5,8 @@ use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 use swirl_wallpaper::config::{
-    BackendChoice, Config, FpsMode, LogoBrandSetting, LogoLanguage, LogoLayout, LogoPosition,
-    PalettePreset,
+    BackendChoice, BackgroundShape, Config, FpsMode, LogoBrandSetting, LogoLanguage, LogoLayout,
+    LogoPosition, PalettePreset,
 };
 use swirl_wallpaper::pid::{
     reload_running_daemon, send_sighup_if_matching, DaemonLock, PidFile, ReloadStatus,
@@ -38,6 +38,8 @@ fn test_cli_render_frame_generates_png_and_jpg() {
             "640x360",
             "--preset",
             "cybersec",
+            "--shape",
+            "spiral",
             "--lang",
             "en",
             "--time",
@@ -145,6 +147,7 @@ fn test_cli_help_lists_all_flags() {
         "--backend",
         "--fps",
         "--preset",
+        "--shape",
         "--brand",
         "--lang",
         "--layout",
@@ -205,6 +208,8 @@ fn test_cli_set_creates_new_config_and_show_prints_it() {
             cfg_path.to_str().expect("utf8"),
             "--preset",
             "custom",
+            "--shape",
+            "aurora",
             "--color-from",
             "#112233",
             "--color-to",
@@ -258,6 +263,7 @@ fn test_cli_set_creates_new_config_and_show_prints_it() {
     let (saved, warns) = Config::from_toml_str(&saved_raw).expect("parse saved config");
     assert!(warns.is_empty(), "unexpected warnings: {warns:?}");
     assert_eq!(saved.palette_preset, PalettePreset::Custom);
+    assert_eq!(saved.shape, BackgroundShape::Aurora);
     assert_eq!(saved.color_from, "#112233");
     assert_eq!(saved.color_to, "#445566");
     assert_eq!(saved.logo_brand, LogoBrandSetting::Cybersec);
@@ -445,6 +451,8 @@ fn test_cli_set_reset_restores_defaults_before_applying_flags() {
             cfg_path.to_str().expect("utf8"),
             "--preset",
             "cybersec",
+            "--shape",
+            "spiral",
             "--lang",
             "en",
             "--layout",

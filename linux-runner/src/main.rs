@@ -5,8 +5,8 @@ use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use swirl_wallpaper::config::{
-    parse_hex_color, BackendChoice, Config, FpsMode, LogoBrandSetting, LogoLanguage, LogoLayout,
-    LogoPosition, PalettePreset,
+    parse_hex_color, BackendChoice, BackgroundShape, Config, FpsMode, LogoBrandSetting,
+    LogoLanguage, LogoLayout, LogoPosition, PalettePreset,
 };
 use swirl_wallpaper::pid::{self, DaemonLock, ReloadAllStatus};
 use swirl_wallpaper::{headless, preview, wayland, x11};
@@ -74,6 +74,30 @@ impl From<CliPreset> for PalettePreset {
             CliPreset::Cybersec => PalettePreset::Cybersec,
             CliPreset::OledDark => PalettePreset::OledDark,
             CliPreset::Custom => PalettePreset::Custom,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum CliShape {
+    #[value(alias = "conic")]
+    Swirl,
+    Spiral,
+    Warped,
+    Moire,
+    Metaballs,
+    Aurora,
+}
+
+impl From<CliShape> for BackgroundShape {
+    fn from(v: CliShape) -> Self {
+        match v {
+            CliShape::Swirl => BackgroundShape::Swirl,
+            CliShape::Spiral => BackgroundShape::Spiral,
+            CliShape::Warped => BackgroundShape::Warped,
+            CliShape::Moire => BackgroundShape::Moire,
+            CliShape::Metaballs => BackgroundShape::Metaballs,
+            CliShape::Aurora => BackgroundShape::Aurora,
         }
     }
 }
@@ -179,6 +203,10 @@ struct SetArgs {
     /// Color palette preset
     #[arg(long, value_enum)]
     preset: Option<CliPreset>,
+
+    /// Background procedural shape (swirl, spiral, warped, moire, metaballs, aurora)
+    #[arg(long, value_enum)]
+    shape: Option<CliShape>,
 
     /// Custom swirl highlight hex color (#rrggbb) when --preset custom
     #[arg(long)]
@@ -289,6 +317,10 @@ struct Cli {
     /// Color palette preset
     #[arg(long, value_enum)]
     preset: Option<CliPreset>,
+
+    /// Background procedural shape (swirl, spiral, warped, moire, metaballs, aurora)
+    #[arg(long, value_enum)]
+    shape: Option<CliShape>,
 
     /// Custom swirl highlight hex color (#rrggbb) when --preset custom
     #[arg(long)]
@@ -455,6 +487,9 @@ fn run_set(args: SetArgs, fallback_config: Option<PathBuf>) -> Result<(), String
     if let Some(preset) = args.preset {
         config.palette_preset = preset.into();
     }
+    if let Some(shape) = args.shape {
+        config.shape = shape.into();
+    }
     if let Some(hex) = args.color_from {
         config.color_from = hex;
     }
@@ -582,6 +617,9 @@ fn run(cli: Cli) -> Result<(), String> {
     }
     if let Some(preset) = cli.preset {
         config.palette_preset = preset.into();
+    }
+    if let Some(shape) = cli.shape {
+        config.shape = shape.into();
     }
     if let Some(hex) = cli.color_from {
         parse_hex_color(&hex, "color_from").map_err(|e| e.to_string())?;

@@ -4,11 +4,12 @@ Ultra-lightweight procedural GPU animated wallpaper for **Linux**, **Windows**, 
 
 ![KNPiMI default desktop wallpaper animated runtime preview](docs/screenshots/knpimi-preview.gif)
 
-Three counter-rotating analytical conic-gradient layers (24 s CW, 18 s CCW, 30 s CW; seamless 360-second loop) plus a smooth Gaussian pointer/touch orb are screen-blended, quantized into 4 palette bands, and shaded with 4×4 Bayer ordered dithering on a crisp virtual pixel grid — composited in a single GPU pass with a packed `2048×2048` monochrome white club logo atlas.
+Six single-pass procedural background heightfields — the default three-layer counter-rotating conic swirl (`24 s` CW, `18 s` CCW, `30 s` CW) plus `spiral`, `warped`, `moire`, `metaballs`, and `aurora` (all looping seamlessly every `360 s`) — are screen-blended with a smooth Gaussian pointer/touch orb, quantized into 4 palette bands, and shaded with 4×4 Bayer ordered dithering on a crisp virtual pixel grid, composited in one GPU pass with a packed `2048×2048` monochrome white club logo atlas.
 
 ## Features
 
 - **Responsive club & section branding:** `Auto (Match Preset)` default plus explicit `KNPiMI`, `WebDev`, `Data&AI`, `CyberSec`, or `None`. Automatically selects monochrome white **horizontal logos with text (`PL` / `EN`)** on widescreen/landscape (`aspect >= 1.2`) and **1:1 sygnets** on portrait/mobile/square screens (`aspect < 1.2`), per monitor.
+- **6 procedural background shapes:** `swirl` *(default counter-rotating conic wedges)*, `spiral` *(Archimedean vortex arms)*, `warped` *(domain-warped liquid conic ribbons)*, `moire` *(orbiting interference wave rings)*, `metaballs` *(orbiting Gaussian blobs that fuse with the pointer orb)*, and `aurora` *(diagonal drifting wave curtains)* — all sharing the same 360 s seamless loop, 4-band Bayer dither, and interactive orb.
 - **6 palette presets:** `KNPiMI` (`#2e64ae` → `#9f64a6`), `WebDev` (`#102a4c` → `#2e64ae`), `Data&AI` (`#2b1830` → `#9f64a6`), `CyberSec` (`#0b2418` → `#2e8555`), `OLED Dark` (`#000000` → `#5c3a66`), and `Custom`.
 - **Single-source-of-truth shader math:** `shaders/swirl_core.glsl` + `shaders/atlas_layout.json` generate both the native Linux GLES 3.00 shader and the Wallpaper Engine HLSL / Android GLES 3.0 shader.
 - **Ultra-low resource usage:** single `2048×2048` logo atlas uploaded as `GL_R8` (~4 MB VRAM) on Linux and BC3/ETC2 (~2–4 MB VRAM) in Wallpaper Engine; true sleep-paced render loop with zero busy-spinning and `0` FPS pause when occluded.
@@ -17,7 +18,23 @@ Three counter-rotating analytical conic-gradient layers (24 s CW, 18 s CCW, 30 s
 
 Captured directly from the live GLES 3.0 shader via `swirl-wallpaper --render-frame`.
 
-### Desktop (16:9 — Horizontal PL / EN Logos)
+### Background Shapes (Animated)
+
+Select any shape via `--shape <name>`, `shape = "<name>"` in `config.toml`, or the **Background Shape** dropdown in Wallpaper Engine.
+
+| `swirl` *(default — Conic Wedges)* | `spiral` *(Archimedean Vortex)* |
+| :---: | :---: |
+| ![Swirl default animated preview](docs/screenshots/knpimi-preview.gif) | ![Spiral animated preview](docs/screenshots/shape-spiral.gif) |
+
+| `warped` *(Domain-Warped Ribbons)* | `moire` *(Interference Wave Rings)* |
+| :---: | :---: |
+| ![Warped Ribbons animated preview](docs/screenshots/shape-warped.gif) | ![Moire Ripples animated preview](docs/screenshots/shape-moire.gif) |
+
+| `metaballs` *(Orbiting Lava Blobs)* | `aurora` *(Diagonal Wave Curtains)* |
+| :---: | :---: |
+| ![Metaballs animated preview](docs/screenshots/shape-metaballs.gif) | ![Aurora Waves animated preview](docs/screenshots/shape-aurora.gif) |
+
+### Desktop Presets (16:9 — Horizontal PL / EN Logos)
 
 | WebDev (`en`) | Data&AI (`pl`) |
 | :---: | :---: |
@@ -72,8 +89,8 @@ install -Dm755 target/release/swirl-wallpaper ~/.local/bin/swirl-wallpaper
 The single `swirl-wallpaper` binary includes `set` and `show` subcommands to update `$XDG_CONFIG_HOME/swirl-wallpaper/config.toml` (default `~/.config/swirl-wallpaper/config.toml`) atomically and live-reload a running wallpaper daemon via `SIGHUP`:
 
 ```bash
-# Switch preset and language live (only explicitly passed keys change)
-swirl-wallpaper set --preset cybersec --lang en
+# Switch preset, background shape, and language live (only explicitly passed keys change)
+swirl-wallpaper set --preset cybersec --shape moire --lang en
 
 # Toggle pixelated logo mode or disable/re-enable the pointer orb
 swirl-wallpaper set --pixelated --no-orb
@@ -92,7 +109,7 @@ swirl-wallpaper set --config /path/to/config.toml --preset webdev --no-reload
 swirl-wallpaper show
 ```
 
-Run `swirl-wallpaper set --help` to see all supported flags (`--preset`, `--color-from`, `--color-to`, `--brand`, `--lang`, `--layout`, `--position`, `--scale`, `--opacity`, `--pixelated`/`--no-pixelated`, `--pixel-size`, `--max-dim`, `--speed`, `--orb`/`--no-orb`, `--fps`, `--backend`, `--reset`, `--no-reload`, `--config`).
+Run `swirl-wallpaper set --help` to see all supported flags (`--preset`, `--shape`, `--color-from`, `--color-to`, `--brand`, `--lang`, `--layout`, `--position`, `--scale`, `--opacity`, `--pixelated`/`--no-pixelated`, `--pixel-size`, `--max-dim`, `--speed`, `--orb`/`--no-orb`, `--fps`, `--backend`, `--reset`, `--no-reload`, `--config`).
 
 Invalid hex colors exit non-zero without touching the existing config file, and out-of-range numbers clamp cleanly with stderr warnings. `swirl-wallpaper set` verifies the daemon PID file (`$XDG_RUNTIME_DIR/swirl-wallpaper.pid`, fallback `/tmp/swirl-wallpaper-<uid>.pid`) against `/proc/<pid>` before sending `SIGHUP`, so it never signals an unrelated process.
 
@@ -114,14 +131,14 @@ swirl-wallpaper --preview --size 1280x720
 # Mobile 9:20 portrait preview (auto-switches to 1:1 sygnet)
 swirl-wallpaper --preview --size 450x960
 
-# CyberSec preset in English with pixelated logo mode
-swirl-wallpaper --preview --preset cybersec --lang en --pixelated
+# CyberSec preset with Moire Ripples shape in English and pixelated logo mode
+swirl-wallpaper --preview --preset cybersec --shape moire --lang en --pixelated
 ```
 
 Render a single frame headlessly (PNG or JPEG):
 
 ```bash
-swirl-wallpaper --render-frame frame.png --size 1920x1080 --preset knpimi --lang pl --time 8.0
+swirl-wallpaper --render-frame frame.png --size 1920x1080 --preset knpimi --shape spiral --lang pl --time 8.0
 ```
 
 Run `swirl-wallpaper --help` to see all CLI override flags.
@@ -130,7 +147,7 @@ Run `swirl-wallpaper --help` to see all CLI override flags.
 
 ## Windows & Android 17 (Wallpaper Engine)
 
-The `wallpaper-engine/` folder is a complete, self-contained Wallpaper Engine **Scene** package (also compatible with `linux-wallpaperengine`), exposing all 14 user properties (`palette_preset`, `color_from`, `color_to`, `logo_brand`, `logo_language`, `logo_layout`, `logo_position`, `logo_scale`, `logo_opacity`, `logo_pixelated`, `pixel_size`, `max_dim`, `orb_enabled`, `speed`) and automatic desktop/mobile logo switching via `g_Screen`.
+The `wallpaper-engine/` folder is a complete, self-contained Wallpaper Engine **Scene** package (also compatible with `linux-wallpaperengine`), exposing all 15 user properties (`palette_preset`, `shape`, `color_from`, `color_to`, `logo_brand`, `logo_language`, `logo_layout`, `logo_position`, `logo_scale`, `logo_opacity`, `logo_pixelated`, `pixel_size`, `max_dim`, `orb_enabled`, `speed`) and automatic desktop/mobile logo switching via `g_Screen`.
 
 - **FPS:** Configure static `15`, `30`, or `60` FPS in Wallpaper Engine's Performance settings (WE handles fullscreen/maximized/battery auto-pause automatically).
 - **Workshop publish & Android 17 `.mpkg` export:** See [wallpaper-engine/README-WE.md](wallpaper-engine/README-WE.md) for step-by-step instructions to open `wallpaper-engine/` in the Windows Wallpaper Engine Editor, verify Desktop + Mobile previews, publish to Steam Workshop, and export `.mpkg` for Android 17.
@@ -142,8 +159,8 @@ The `wallpaper-engine/` folder is a complete, self-contained Wallpaper Engine **
 ```text
 assets/logos/              12 source monochrome white PNGs (4 sygnets, 4 PL, 4 EN)
 assets/logo_atlas.png      Generated 2048x2048 atlas with 4px transparent gutters
-docs/screenshots/          Runtime animated GIF & desktop (16:9) / mobile (9:20) PNG previews
-shaders/swirl_core.glsl    Canonical swirl + Bayer4 + logo composite math
+docs/screenshots/          Runtime animated shape GIFs & desktop (16:9) / mobile (9:20) PNG previews
+shaders/swirl_core.glsl    Canonical 6-shape heightfield + Bayer4 + logo composite math
 shaders/atlas_layout.json  Generated atlas slot UVs and intrinsic aspect ratios
 tools/                     Atlas builder, dual-target shader emitter, WE validator + tests
 wallpaper-engine/          Complete Wallpaper Engine Scene (Windows & Android 17)
