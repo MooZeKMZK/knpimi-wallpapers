@@ -452,48 +452,6 @@ fn create_unique_temp_file(parent: &Path, file_name: &str) -> io::Result<(fs::Fi
     ))
 }
 
-#[cfg(not(windows))]
-fn replace_file_atomic(tmp_path: &Path, path: &Path, parent: &Path) -> io::Result<()> {
-    if let Err(err) = fs::rename(tmp_path, path) {
-        let _ = fs::remove_file(tmp_path);
-        return Err(err);
-    }
-    if let Ok(dir) = fs::File::open(parent) {
-        let _ = dir.sync_all();
-    }
-    Ok(())
-}
-
-#[cfg(windows)]
-fn replace_file_atomic(tmp_path: &Path, path: &Path, parent: &Path) -> io::Result<()> {
-    match fs::rename(tmp_path, path) {
-        Ok(()) => Ok(()),
-        Err(_err) if path.exists() => {
-            let file_name = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("config.toml");
-            let seq = SAVE_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-            let backup_path = parent.join(format!(".{file_name}.bak.{}.{seq}", std::process::id()));
-            if let Err(bak_err) = fs::rename(path, &backup_path) {
-                let _ = fs::remove_file(tmp_path);
-                return Err(bak_err);
-            }
-            if let Err(rename_err) = fs::rename(tmp_path, path) {
-                let _ = fs::rename(&backup_path, path);
-                let _ = fs::remove_file(tmp_path);
-                return Err(rename_err);
-            }
-            let _ = fs::remove_file(&backup_path);
-            Ok(())
-        }
-        Err(err) => {
-            let _ = fs::remove_file(tmp_path);
-            Err(err)
-        }
-    }
-}
-
 impl CoreConfig {
     pub fn from_toml_str(s: &str) -> Result<(CoreConfig, Vec<String>), ConfigError> {
         let mut cfg: CoreConfig =
@@ -579,7 +537,16 @@ impl CoreConfig {
             return Err(err);
         }
 
-        replace_file_atomic(&tmp_path, path, parent)
+        if let Err(err) = fs::rename(&tmp_path, path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(err);
+        }
+
+        #[cfg(not(windows))]
+        if let Ok(dir) = fs::File::open(parent) {
+            let _ = dir.sync_all();
+        }
+        Ok(())
     }
 
     /// Clamps numeric fields to valid ranges and returns human-readable warnings.
