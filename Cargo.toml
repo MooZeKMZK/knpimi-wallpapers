@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/swirl-core", "crates/swirl-desktop-ui", "crates/swirl-linux"]
+members = ["crates/swirl-core", "crates/swirl-desktop-ui", "crates/swirl-linux", "crates/swirl-windows"]
 
 [workspace.package]
 version = "0.2.0"

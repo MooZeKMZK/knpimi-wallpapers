@@ -1,0 +1,36 @@
+[package]
+name = "swirl-windows"
+version.workspace = true
+edition.workspace = true
+description = "Universal dithered swirl animated wallpaper native Windows runner"
+
+[lib]
+name = "swirl_windows"
+path = "src/lib.rs"
+
+[[bin]]
+name = "swirl-wallpaper-win"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+swirl-core = { path = "../swirl-core" }
+
+[target.'cfg(windows)'.dependencies]
+glow = "0.17"
+swirl-desktop-ui = { path = "../swirl-desktop-ui" }
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_OpenGL",
+    "Win32_Security",
+    "Win32_System_Console",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
