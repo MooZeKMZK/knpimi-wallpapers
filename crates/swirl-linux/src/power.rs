@@ -1,13 +1,8 @@
 use std::fs;
 use std::path::Path;
+pub use swirl_core::power::PowerSource;
 
 pub const DEFAULT_POWER_SUPPLY_DIR: &str = "/sys/class/power_supply";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PowerSource {
-    Ac,
-    Battery,
-}
 
 pub fn read_power_source() -> PowerSource {
     read_power_source_from(Path::new(DEFAULT_POWER_SUPPLY_DIR))

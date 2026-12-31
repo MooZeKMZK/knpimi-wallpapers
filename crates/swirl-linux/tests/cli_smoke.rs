@@ -4,11 +4,11 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
-use swirl_wallpaper::config::{
-    BackendChoice, Config, FpsMode, LogoBrandSetting, LogoLanguage, LogoLayout, LogoPosition,
-    PalettePreset,
+use swirl_core::config::{
+    CoreConfig, FpsMode, LogoBrandSetting, LogoLanguage, LogoLayout, LogoPosition, PalettePreset,
 };
-use swirl_wallpaper::pid::{reload_running_daemon, send_sighup_if_matching, PidFile, ReloadStatus};
+use swirl_linux::config::{BackendChoice, LinuxConfig};
+use swirl_linux::pid::{reload_running_daemon, send_sighup_if_matching, PidFile, ReloadStatus};
 use tempfile::TempDir;
 
 fn bin() -> &'static str {
@@ -18,7 +18,8 @@ fn bin() -> &'static str {
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .expect("linux-runner should live under repo root")
+        .and_then(|p| p.parent())
+        .expect("crates/swirl-linux should live two levels under repo root")
         .to_path_buf()
 }
 
@@ -253,23 +254,23 @@ fn test_cli_set_creates_new_config_and_show_prints_it() {
     );
 
     let saved_raw = fs::read_to_string(&cfg_path).expect("read saved config");
-    let (saved, warns) = Config::from_toml_str(&saved_raw).expect("parse saved config");
+    let (saved, warns) = LinuxConfig::from_toml_str(&saved_raw).expect("parse saved config");
     assert!(warns.is_empty(), "unexpected warnings: {warns:?}");
-    assert_eq!(saved.palette_preset, PalettePreset::Custom);
-    assert_eq!(saved.color_from, "#112233");
-    assert_eq!(saved.color_to, "#445566");
-    assert_eq!(saved.logo_brand, LogoBrandSetting::Cybersec);
-    assert_eq!(saved.logo_language, LogoLanguage::En);
-    assert_eq!(saved.logo_layout, LogoLayout::Horizontal);
-    assert_eq!(saved.logo_position, LogoPosition::BottomRight);
-    assert!((saved.logo_scale - 0.5).abs() < 1e-6);
-    assert!((saved.logo_opacity - 0.8).abs() < 1e-6);
-    assert!(saved.logo_pixelated);
-    assert_eq!(saved.pixel_size, 6);
-    assert_eq!(saved.max_dim, 800);
-    assert!((saved.speed - 1.5).abs() < 1e-6);
-    assert!(!saved.orb_enabled);
-    assert_eq!(saved.fps_mode, FpsMode::Fps30);
+    assert_eq!(saved.core.palette_preset, PalettePreset::Custom);
+    assert_eq!(saved.core.color_from, "#112233");
+    assert_eq!(saved.core.color_to, "#445566");
+    assert_eq!(saved.core.logo_brand, LogoBrandSetting::Cybersec);
+    assert_eq!(saved.core.logo_language, LogoLanguage::En);
+    assert_eq!(saved.core.logo_layout, LogoLayout::Horizontal);
+    assert_eq!(saved.core.logo_position, LogoPosition::BottomRight);
+    assert!((saved.core.logo_scale - 0.5).abs() < 1e-6);
+    assert!((saved.core.logo_opacity - 0.8).abs() < 1e-6);
+    assert!(saved.core.logo_pixelated);
+    assert_eq!(saved.core.pixel_size, 6);
+    assert_eq!(saved.core.max_dim, 800);
+    assert!((saved.core.speed - 1.5).abs() < 1e-6);
+    assert!(!saved.core.orb_enabled);
+    assert_eq!(saved.core.fps_mode, FpsMode::Fps30);
     assert_eq!(saved.backend, BackendChoice::Wayland);
 
     // `show` must print clean TOML that parses back to the exact effective config.
@@ -284,7 +285,7 @@ fn test_cli_set_creates_new_config_and_show_prints_it() {
     );
     let show_stdout = String::from_utf8_lossy(&show_out.stdout);
     let (shown, show_warns) =
-        Config::from_toml_str(&show_stdout).expect("show output should be valid TOML");
+        LinuxConfig::from_toml_str(&show_stdout).expect("show output should be valid TOML");
     assert!(show_warns.is_empty());
     assert_eq!(shown, saved);
 }
@@ -344,16 +345,16 @@ fn test_cli_set_partial_update_preserves_untouched_keys_and_clamps() {
         "expected clamping warnings on stderr: {upd_stderr}"
     );
 
-    let (cfg, warns) = Config::load_or_default(&cfg_path);
+    let (cfg, warns) = LinuxConfig::load_or_default(&cfg_path);
     assert!(warns.is_empty());
-    assert_eq!(cfg.palette_preset, PalettePreset::DataAi);
-    assert_eq!(cfg.logo_brand, LogoBrandSetting::Webdev);
-    assert_eq!(cfg.logo_language, LogoLanguage::En);
-    assert_eq!(cfg.fps_mode, FpsMode::Fps60);
-    assert!((cfg.speed - 1.25).abs() < 1e-6);
-    assert_eq!(cfg.logo_position, LogoPosition::TopLeft);
-    assert!((cfg.logo_scale - 0.75).abs() < 1e-6);
-    assert_eq!(cfg.pixel_size, 12);
+    assert_eq!(cfg.core.palette_preset, PalettePreset::DataAi);
+    assert_eq!(cfg.core.logo_brand, LogoBrandSetting::Webdev);
+    assert_eq!(cfg.core.logo_language, LogoLanguage::En);
+    assert_eq!(cfg.core.fps_mode, FpsMode::Fps60);
+    assert!((cfg.core.speed - 1.25).abs() < 1e-6);
+    assert_eq!(cfg.core.logo_position, LogoPosition::TopLeft);
+    assert!((cfg.core.logo_scale - 0.75).abs() < 1e-6);
+    assert_eq!(cfg.core.pixel_size, 12);
 }
 
 #[test]
@@ -375,9 +376,9 @@ fn test_cli_set_boolean_toggles_orb_and_pixelated() {
         .output()
         .expect("run toggle 1");
     assert!(out1.status.success());
-    let (cfg1, _) = Config::load_or_default(&cfg_path);
-    assert!(!cfg1.orb_enabled);
-    assert!(cfg1.logo_pixelated);
+    let (cfg1, _) = LinuxConfig::load_or_default(&cfg_path);
+    assert!(!cfg1.core.orb_enabled);
+    assert!(cfg1.core.logo_pixelated);
 
     // Unrelated update must preserve both booleans.
     let out2 = Command::new(bin())
@@ -393,10 +394,10 @@ fn test_cli_set_boolean_toggles_orb_and_pixelated() {
         .output()
         .expect("run unrelated set");
     assert!(out2.status.success());
-    let (cfg2, _) = Config::load_or_default(&cfg_path);
-    assert_eq!(cfg2.palette_preset, PalettePreset::Webdev);
-    assert!(!cfg2.orb_enabled);
-    assert!(cfg2.logo_pixelated);
+    let (cfg2, _) = LinuxConfig::load_or_default(&cfg_path);
+    assert_eq!(cfg2.core.palette_preset, PalettePreset::Webdev);
+    assert!(!cfg2.core.orb_enabled);
+    assert!(cfg2.core.logo_pixelated);
 
     // Toggle both back with --orb and --no-pixelated.
     let out3 = Command::new(bin())
@@ -412,9 +413,9 @@ fn test_cli_set_boolean_toggles_orb_and_pixelated() {
         .output()
         .expect("run toggle 3");
     assert!(out3.status.success());
-    let (cfg3, _) = Config::load_or_default(&cfg_path);
-    assert!(cfg3.orb_enabled);
-    assert!(!cfg3.logo_pixelated);
+    let (cfg3, _) = LinuxConfig::load_or_default(&cfg_path);
+    assert!(cfg3.core.orb_enabled);
+    assert!(!cfg3.core.logo_pixelated);
 
     // Conflicting toggles must fail cleanly.
     let conflict1 = Command::new(bin())
@@ -481,10 +482,13 @@ fn test_cli_set_reset_restores_defaults_before_applying_flags() {
         String::from_utf8_lossy(&reset.stderr)
     );
 
-    let (cfg, warns) = Config::load_or_default(&cfg_path);
+    let (cfg, warns) = LinuxConfig::load_or_default(&cfg_path);
     assert!(warns.is_empty());
-    let expected = Config {
-        palette_preset: PalettePreset::OledDark,
+    let expected = LinuxConfig {
+        core: CoreConfig {
+            palette_preset: PalettePreset::OledDark,
+            ..Default::default()
+        },
         ..Default::default()
     };
     assert_eq!(cfg, expected);
@@ -503,9 +507,9 @@ fn test_cli_set_reset_restores_defaults_before_applying_flags() {
         .output()
         .expect("reset broken config");
     assert!(recover.status.success());
-    let (recovered, rec_warns) = Config::load_or_default(&cfg_path);
+    let (recovered, rec_warns) = LinuxConfig::load_or_default(&cfg_path);
     assert!(rec_warns.is_empty());
-    assert_eq!(recovered, Config::default());
+    assert_eq!(recovered, LinuxConfig::default());
 }
 
 #[test]
@@ -513,9 +517,12 @@ fn test_cli_set_invalid_hex_leaves_existing_config_untouched() {
     let dir = TempDir::new().expect("tempdir");
     let cfg_path = dir.path().join("config.toml");
 
-    let initial = Config {
-        palette_preset: PalettePreset::Cybersec,
-        logo_language: LogoLanguage::En,
+    let initial = LinuxConfig {
+        core: CoreConfig {
+            palette_preset: PalettePreset::Cybersec,
+            logo_language: LogoLanguage::En,
+            ..Default::default()
+        },
         ..Default::default()
     };
     initial.save_atomic(&cfg_path).expect("save initial");
@@ -601,10 +608,10 @@ fn test_cli_set_and_show_default_xdg_config_path() {
         .expect("run default-path show");
     assert!(show_out.status.success());
     let (shown, warns) =
-        Config::from_toml_str(&String::from_utf8_lossy(&show_out.stdout)).expect("parse show");
+        LinuxConfig::from_toml_str(&String::from_utf8_lossy(&show_out.stdout)).expect("parse show");
     assert!(warns.is_empty());
-    assert_eq!(shown.palette_preset, PalettePreset::Webdev);
-    assert_eq!(shown.logo_language, LogoLanguage::En);
+    assert_eq!(shown.core.palette_preset, PalettePreset::Webdev);
+    assert_eq!(shown.core.logo_language, LogoLanguage::En);
 }
 
 #[test]
@@ -798,10 +805,10 @@ fn test_install_sh_install_reinstall_and_uninstall_preserves_config() {
 
     // Default config parses cleanly.
     let (default_cfg, warns) =
-        Config::from_toml_str(&fs::read_to_string(&installed_cfg).expect("read cfg"))
+        LinuxConfig::from_toml_str(&fs::read_to_string(&installed_cfg).expect("read cfg"))
             .expect("parse installed config");
     assert!(warns.is_empty());
-    assert_eq!(default_cfg, Config::default());
+    assert_eq!(default_cfg, LinuxConfig::default());
 
     // 2. Customize config, then re-run install.sh -> existing user config MUST NOT be overwritten.
     let custom_toml = "# user customized\npalette_preset = \"cybersec\"\nlogo_language = \"en\"\n";
@@ -857,4 +864,55 @@ fn test_install_sh_install_reinstall_and_uninstall_preserves_config() {
         fs::read_to_string(&installed_cfg).expect("read cfg after uninstall"),
         custom_toml
     );
+}
+
+#[test]
+fn test_install_sh_supports_extracted_release_tarball_layout() {
+    let dir = TempDir::new().expect("tempdir");
+    let bundle = dir.path().join("release-bundle");
+    let prefix = dir.path().join("prefix");
+    let cfg_dir = dir.path().join("config");
+    let sysd_dir = dir.path().join("systemd");
+    fs::create_dir_all(&bundle).expect("mkdir bundle");
+
+    let repo = repo_root();
+    let bundle_installer = bundle.join("install.sh");
+    fs::copy(repo.join("install.sh"), &bundle_installer).expect("copy install.sh");
+    let mut perms = fs::metadata(&bundle_installer).expect("meta").permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&bundle_installer, perms).expect("chmod install.sh");
+
+    fs::copy(bin(), bundle.join("swirl-wallpaper")).expect("copy binary");
+    fs::copy(
+        repo.join("crates/swirl-linux/systemd/swirl-wallpaper.service"),
+        bundle.join("swirl-wallpaper.service"),
+    )
+    .expect("copy service");
+    fs::copy(
+        repo.join("crates/swirl-linux/config.example.toml"),
+        bundle.join("config.example.toml"),
+    )
+    .expect("copy example config");
+
+    let out = Command::new(&bundle_installer)
+        .args([
+            "--no-build",
+            "--prefix",
+            prefix.to_str().expect("utf8"),
+            "--config-dir",
+            cfg_dir.to_str().expect("utf8"),
+            "--systemd-dir",
+            sysd_dir.to_str().expect("utf8"),
+        ])
+        .output()
+        .expect("run tarball install.sh");
+    assert!(
+        out.status.success(),
+        "tarball install.sh failed:\nstdout={}\nstderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(prefix.join("bin").join("swirl-wallpaper").exists());
+    assert!(sysd_dir.join("swirl-wallpaper.service").exists());
+    assert!(cfg_dir.join("config.toml").exists());
 }

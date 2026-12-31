@@ -1,8 +1,16 @@
 [package]
-name = "swirl-wallpaper"
-version = "0.1.0"
-edition = "2021"
+name = "swirl-linux"
+version.workspace = true
+edition.workspace = true
 description = "Universal dithered swirl animated wallpaper native Linux runner"
+
+[lib]
+name = "swirl_linux"
+path = "src/lib.rs"
+
+[[bin]]
+name = "swirl-wallpaper"
+path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
@@ -12,6 +20,7 @@ khronos-egl = { version = "6", features = ["dynamic"] }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 signal-hook-registry = "1"
+swirl-core = { path = "../swirl-core" }
 toml = "1"
 wayland-client = { version = "0.31", features = ["system"] }
 wayland-protocols = { version = "0.32", features = ["client"] }

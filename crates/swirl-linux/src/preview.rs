@@ -1,9 +1,9 @@
-use crate::config::{BackendChoice, Config};
-use crate::fps::{FpsController, PointerState};
-use crate::gl_renderer::{GlRenderer, RenderParams};
+use crate::config::{BackendChoice, LinuxConfig};
 use crate::power::{read_power_source, PowerSource};
 use crate::signals::SignalWatcher;
 use crate::x11::X11EglWindow;
+use swirl_core::fps::{FpsController, PointerState};
+use swirl_core::gl_renderer::{GlRenderer, RenderParams};
 use khronos_egl as egl;
 use std::env;
 use std::ffi::CString;
@@ -113,7 +113,7 @@ impl PreviewEgl {
         wl_surface: &wl_surface::WlSurface,
         width: u32,
         height: u32,
-        config: &Config,
+        config: &LinuxConfig,
         pointer_state: &PointerState,
     ) -> Result<(), String> {
         if width == 0 || height == 0 {
@@ -167,9 +167,9 @@ impl PreviewEgl {
         }
 
         let (px, py) = pointer_state.position();
-        let orb_alpha = pointer_state.effective_orb_alpha(config.orb_enabled);
+        let orb_alpha = pointer_state.effective_orb_alpha(config.core.orb_enabled);
         let params = RenderParams::from_config(
-            config,
+            &config.core,
             width,
             height,
             pointer_state.elapsed() as f32,
@@ -432,7 +432,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandPreviewApp {
     }
 }
 
-fn run_preview_wayland(config: &Config, width: u32, height: u32) -> Result<(), String> {
+fn run_preview_wayland(config: &LinuxConfig, width: u32, height: u32) -> Result<(), String> {
     let conn = Connection::connect_to_env()
         .map_err(|e| format!("failed to connect to Wayland display for preview: {e}"))?;
     let display = conn.display();
@@ -455,7 +455,7 @@ fn run_preview_wayland(config: &Config, width: u32, height: u32) -> Result<(), S
         needs_redraw: true,
         should_close: false,
         start_time: Instant::now(),
-        fps_ctrl: FpsController::new(config.fps_mode),
+        fps_ctrl: FpsController::new(config.core.fps_mode),
         pointer_state: PointerState::new(),
     };
 
@@ -509,7 +509,7 @@ fn run_preview_wayland(config: &Config, width: u32, height: u32) -> Result<(), S
                         0.0
                     };
                     app.pointer_state
-                        .step_with_speed(dt, f64::from(config.speed));
+                        .step_with_speed(dt, f64::from(config.core.speed));
                     let _cb = wl_surface.frame(&qh, ());
                     app.pending_frame = true;
                     app.needs_redraw = false;
@@ -595,7 +595,7 @@ fn run_preview_wayland(config: &Config, width: u32, height: u32) -> Result<(), S
     Ok(())
 }
 
-fn run_preview_x11(config: &Config, width: u32, height: u32) -> Result<(), String> {
+fn run_preview_x11(config: &LinuxConfig, width: u32, height: u32) -> Result<(), String> {
     let mut win = X11EglWindow::create(width, height, false, "Swirl Wallpaper Preview")?;
     let signals = SignalWatcher::install()?;
 
@@ -606,7 +606,7 @@ fn run_preview_x11(config: &Config, width: u32, height: u32) -> Result<(), Strin
         atom
     };
 
-    let mut fps_ctrl = FpsController::new(config.fps_mode);
+    let mut fps_ctrl = FpsController::new(config.core.fps_mode);
     let mut pointer_state = PointerState::new();
     let start_time = Instant::now();
     let mut power_source: PowerSource = read_power_source();
@@ -697,7 +697,7 @@ fn run_preview_x11(config: &Config, width: u32, height: u32) -> Result<(), Strin
                     } else {
                         0.0
                     };
-                    pointer_state.step_with_speed(dt, f64::from(config.speed));
+                    pointer_state.step_with_speed(dt, f64::from(config.core.speed));
                     if let Err(err) = win.render_and_swap(config, &pointer_state) {
                         eprintln!("swirl-wallpaper: warning: {err}");
                     }
@@ -749,7 +749,7 @@ fn run_preview_x11(config: &Config, width: u32, height: u32) -> Result<(), Strin
 }
 
 /// Runs a resizable windowed preview (`--preview --size WxH`) on Wayland (`xdg_shell`) or X11.
-pub fn run_preview(initial: Config, width: u32, height: u32) -> Result<(), String> {
+pub fn run_preview(initial: LinuxConfig, width: u32, height: u32) -> Result<(), String> {
     let has_wayland = env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
     let has_x11 = env::var_os("DISPLAY").is_some_and(|v| !v.is_empty());
 

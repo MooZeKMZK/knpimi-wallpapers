@@ -4,12 +4,13 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use swirl_wallpaper::config::{
-    parse_hex_color, BackendChoice, Config, FpsMode, LogoBrandSetting, LogoLanguage, LogoLayout,
-    LogoPosition, PalettePreset,
+use swirl_core::config::{
+    parse_hex_color, FpsMode, LogoBrandSetting, LogoLanguage, LogoLayout, LogoPosition,
+    PalettePreset,
 };
-use swirl_wallpaper::pid::{self, ReloadStatus};
-use swirl_wallpaper::{headless, preview, wayland, x11};
+use swirl_linux::config::{BackendChoice, LinuxConfig};
+use swirl_linux::pid::{self, ReloadStatus};
+use swirl_linux::{headless, preview, wayland, x11};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum CliBackend {
@@ -379,7 +380,7 @@ fn parse_size(s: &str) -> Result<(u32, u32), String> {
     Ok((width, height))
 }
 
-fn load_effective_config(explicit_path: Option<PathBuf>) -> (Option<PathBuf>, Config) {
+fn load_effective_config(explicit_path: Option<PathBuf>) -> (Option<PathBuf>, LinuxConfig) {
     match explicit_path {
         Some(path) => {
             if !path.exists() {
@@ -387,24 +388,24 @@ fn load_effective_config(explicit_path: Option<PathBuf>) -> (Option<PathBuf>, Co
                     "swirl-wallpaper: warning: config file `{}` not found; using defaults",
                     path.display()
                 );
-                (Some(path), Config::default())
+                (Some(path), LinuxConfig::default())
             } else {
-                let (cfg, warnings) = Config::load_or_default(&path);
+                let (cfg, warnings) = LinuxConfig::load_or_default(&path);
                 for w in warnings {
                     eprintln!("swirl-wallpaper: warning: {w}");
                 }
                 (Some(path), cfg)
             }
         }
-        None => match Config::default_config_path() {
+        None => match LinuxConfig::default_config_path() {
             Some(path) => {
-                let (cfg, warnings) = Config::load_or_default(&path);
+                let (cfg, warnings) = LinuxConfig::load_or_default(&path);
                 for w in warnings {
                     eprintln!("swirl-wallpaper: warning: {w}");
                 }
                 (Some(path), cfg)
             }
-            None => (None, Config::default()),
+            None => (None, LinuxConfig::default()),
         },
     }
 }
@@ -421,17 +422,17 @@ fn run_set(args: SetArgs, fallback_config: Option<PathBuf>) -> Result<(), String
     let config_path = args
         .config
         .or(fallback_config)
-        .or_else(Config::default_config_path)
+        .or_else(LinuxConfig::default_config_path)
         .ok_or_else(|| {
             "could not determine config path (set --config, XDG_CONFIG_HOME, or HOME)".to_string()
         })?;
 
     let mut config = if args.reset {
-        Config::default()
+        LinuxConfig::default()
     } else {
         match fs::read_to_string(&config_path) {
             Ok(contents) => {
-                let (cfg, warnings) = Config::from_toml_str(&contents).map_err(|err| {
+                let (cfg, warnings) = LinuxConfig::from_toml_str(&contents).map_err(|err| {
                     format!(
                         "existing config `{}` is invalid: {err} (fix the file or pass --reset to overwrite with defaults)",
                         config_path.display()
@@ -442,7 +443,7 @@ fn run_set(args: SetArgs, fallback_config: Option<PathBuf>) -> Result<(), String
                 }
                 cfg
             }
-            Err(err) if err.kind() == io::ErrorKind::NotFound => Config::default(),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => LinuxConfig::default(),
             Err(err) => {
                 return Err(format!(
                     "failed to read config `{}`: {err}",
@@ -453,53 +454,53 @@ fn run_set(args: SetArgs, fallback_config: Option<PathBuf>) -> Result<(), String
     };
 
     if let Some(preset) = args.preset {
-        config.palette_preset = preset.into();
+        config.core.palette_preset = preset.into();
     }
     if let Some(hex) = args.color_from {
-        config.color_from = hex;
+        config.core.color_from = hex;
     }
     if let Some(hex) = args.color_to {
-        config.color_to = hex;
+        config.core.color_to = hex;
     }
     if let Some(brand) = args.brand {
-        config.logo_brand = brand.into();
+        config.core.logo_brand = brand.into();
     }
     if let Some(lang) = args.lang {
-        config.logo_language = lang.into();
+        config.core.logo_language = lang.into();
     }
     if let Some(layout) = args.layout {
-        config.logo_layout = layout.into();
+        config.core.logo_layout = layout.into();
     }
     if let Some(pos) = args.position {
-        config.logo_position = pos.into();
+        config.core.logo_position = pos.into();
     }
     if let Some(scale) = args.scale {
-        config.logo_scale = scale;
+        config.core.logo_scale = scale;
     }
     if let Some(opacity) = args.opacity {
-        config.logo_opacity = opacity;
+        config.core.logo_opacity = opacity;
     }
     if args.pixelated {
-        config.logo_pixelated = true;
+        config.core.logo_pixelated = true;
     } else if args.no_pixelated {
-        config.logo_pixelated = false;
+        config.core.logo_pixelated = false;
     }
     if let Some(ps) = args.pixel_size {
-        config.pixel_size = ps;
+        config.core.pixel_size = ps;
     }
     if let Some(md) = args.max_dim {
-        config.max_dim = md;
+        config.core.max_dim = md;
     }
     if let Some(speed) = args.speed {
-        config.speed = speed;
+        config.core.speed = speed;
     }
     if args.orb {
-        config.orb_enabled = true;
+        config.core.orb_enabled = true;
     } else if args.no_orb {
-        config.orb_enabled = false;
+        config.core.orb_enabled = false;
     }
     if let Some(fps) = args.fps {
-        config.fps_mode = fps.into();
+        config.core.fps_mode = fps.into();
     }
     if let Some(backend) = args.backend {
         config.backend = backend.into();
@@ -564,51 +565,51 @@ fn run(cli: Cli) -> Result<(), String> {
         config.backend = backend.into();
     }
     if let Some(fps) = cli.fps {
-        config.fps_mode = fps.into();
+        config.core.fps_mode = fps.into();
     }
     if let Some(preset) = cli.preset {
-        config.palette_preset = preset.into();
+        config.core.palette_preset = preset.into();
     }
     if let Some(hex) = cli.color_from {
         parse_hex_color(&hex, "color_from").map_err(|e| e.to_string())?;
-        config.color_from = hex;
+        config.core.color_from = hex;
     }
     if let Some(hex) = cli.color_to {
         parse_hex_color(&hex, "color_to").map_err(|e| e.to_string())?;
-        config.color_to = hex;
+        config.core.color_to = hex;
     }
     if let Some(brand) = cli.brand {
-        config.logo_brand = brand.into();
+        config.core.logo_brand = brand.into();
     }
     if let Some(lang) = cli.lang {
-        config.logo_language = lang.into();
+        config.core.logo_language = lang.into();
     }
     if let Some(layout) = cli.layout {
-        config.logo_layout = layout.into();
+        config.core.logo_layout = layout.into();
     }
     if let Some(pos) = cli.position {
-        config.logo_position = pos.into();
+        config.core.logo_position = pos.into();
     }
     if let Some(scale) = cli.scale {
-        config.logo_scale = scale;
+        config.core.logo_scale = scale;
     }
     if let Some(opacity) = cli.opacity {
-        config.logo_opacity = opacity;
+        config.core.logo_opacity = opacity;
     }
     if cli.pixelated {
-        config.logo_pixelated = true;
+        config.core.logo_pixelated = true;
     }
     if let Some(ps) = cli.pixel_size {
-        config.pixel_size = ps;
+        config.core.pixel_size = ps;
     }
     if let Some(md) = cli.max_dim {
-        config.max_dim = md;
+        config.core.max_dim = md;
     }
     if let Some(speed) = cli.speed {
-        config.speed = speed;
+        config.core.speed = speed;
     }
     if cli.no_orb {
-        config.orb_enabled = false;
+        config.core.orb_enabled = false;
     }
 
     for warn in config.clamp_and_warn() {
@@ -616,7 +617,7 @@ fn run(cli: Cli) -> Result<(), String> {
     }
 
     if let Some(out_path) = cli.render_frame {
-        return headless::render_frame_to_file(&config, width, height, cli.time, &out_path);
+        return headless::render_frame_to_file(&config.core, width, height, cli.time, &out_path);
     }
 
     if cli.preview {

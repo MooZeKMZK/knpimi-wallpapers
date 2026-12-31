@@ -1,9 +1,9 @@
-use crate::config::Config;
-use crate::fps::{FpsController, PointerState};
-use crate::gl_renderer::{GlRenderer, RenderParams};
+use crate::config::LinuxConfig;
 use crate::pid::PidFile;
 use crate::power::{read_power_source, PowerSource};
 use crate::signals::SignalWatcher;
+use swirl_core::fps::{FpsController, PointerState};
+use swirl_core::gl_renderer::{GlRenderer, RenderParams};
 use khronos_egl as egl;
 use std::collections::HashMap;
 use std::os::fd::AsRawFd;
@@ -325,10 +325,10 @@ impl WaylandApp {
         })
     }
 
-    fn render_ready_outputs(&mut self, config: &Config, qh: &QueueHandle<Self>) {
+    fn render_ready_outputs(&mut self, config: &LinuxConfig, qh: &QueueHandle<Self>) {
         let elapsed = self.pointer_state.elapsed() as f32;
         let (px, py) = self.pointer_state.position();
-        let orb_alpha = self.pointer_state.effective_orb_alpha(config.orb_enabled);
+        let orb_alpha = self.pointer_state.effective_orb_alpha(config.core.orb_enabled);
 
         let keys: Vec<u32> = self.outputs.keys().copied().collect();
         for key in keys {
@@ -388,7 +388,7 @@ impl WaylandApp {
 
             wl_surface.set_buffer_scale(out.scale_factor.max(1));
             let params =
-                RenderParams::from_config(config, pw, ph, elapsed, Some((px, py, orb_alpha)));
+                RenderParams::from_config(&config.core, pw, ph, elapsed, Some((px, py, orb_alpha)));
             renderer.render(&params);
 
             // Request frame callback before eglSwapBuffers so compositor throttles occluded outputs.
@@ -647,7 +647,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandApp {
 }
 
 /// Runs the native Wayland `wlr-layer-shell` background wallpaper across all connected outputs.
-pub fn run_wayland(config_path: Option<PathBuf>, initial: Config) -> Result<(), String> {
+pub fn run_wayland(config_path: Option<PathBuf>, initial: LinuxConfig) -> Result<(), String> {
     let conn = Connection::connect_to_env()
         .map_err(|e| format!("failed to connect to Wayland display: {e}"))?;
     let display = conn.display();
@@ -657,7 +657,7 @@ pub fn run_wayland(config_path: Option<PathBuf>, initial: Config) -> Result<(), 
     let qh = event_queue.handle();
     let _registry = display.get_registry(&qh, ());
 
-    let config_path = config_path.or_else(Config::default_config_path);
+    let config_path = config_path.or_else(LinuxConfig::default_config_path);
     let signals = SignalWatcher::install()?;
     let mut config = initial;
     let mut app = WaylandApp {
@@ -668,7 +668,7 @@ pub fn run_wayland(config_path: Option<PathBuf>, initial: Config) -> Result<(), 
         outputs: HashMap::new(),
         focused_surface: None,
         start_time: Instant::now(),
-        fps_ctrl: FpsController::new(config.fps_mode),
+        fps_ctrl: FpsController::new(config.core.fps_mode),
         pointer_state: PointerState::new(),
         egl_ctx,
     };
@@ -708,13 +708,13 @@ pub fn run_wayland(config_path: Option<PathBuf>, initial: Config) -> Result<(), 
     while !signals.should_quit() {
         if signals.take_reload() {
             if let Some(ref path) = config_path {
-                let (reloaded, warn) = Config::reload_or_keep(&config, path);
+                let (reloaded, warn) = LinuxConfig::reload_or_keep(&config, path);
                 if let Some(msg) = warn {
                     eprintln!("swirl-wallpaper: warning: {msg}");
                 }
                 config = reloaded;
-                app.fps_ctrl.set_mode(config.fps_mode);
-                if !config.orb_enabled {
+                app.fps_ctrl.set_mode(config.core.fps_mode);
+                if !config.core.orb_enabled {
                     app.pointer_state.reset_pointer();
                 }
                 for out in app.outputs.values_mut() {
@@ -745,7 +745,7 @@ pub fn run_wayland(config_path: Option<PathBuf>, initial: Config) -> Result<(), 
                         0.0
                     };
                     app.pointer_state
-                        .step_with_speed(dt, f64::from(config.speed));
+                        .step_with_speed(dt, f64::from(config.core.speed));
                     app.render_ready_outputs(&config, &qh);
                     last_frame_time = now_instant;
                     has_rendered = true;

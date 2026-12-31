@@ -1,9 +1,9 @@
-use crate::config::Config;
-use crate::fps::{FpsController, PointerState};
-use crate::gl_renderer::{GlRenderer, RenderParams};
+use crate::config::LinuxConfig;
 use crate::pid::PidFile;
 use crate::power::{read_power_source, PowerSource};
 use crate::signals::SignalWatcher;
+use swirl_core::fps::{FpsController, PointerState};
+use swirl_core::gl_renderer::{GlRenderer, RenderParams};
 use khronos_egl as egl;
 use std::ffi::CString;
 use std::mem::MaybeUninit;
@@ -328,16 +328,16 @@ impl X11EglWindow {
 
     pub(crate) fn render_and_swap(
         &self,
-        config: &Config,
+        config: &LinuxConfig,
         pointer_state: &PointerState,
     ) -> Result<(), String> {
         if self.width == 0 || self.height == 0 {
             return Ok(());
         }
         let (px, py) = pointer_state.position();
-        let orb_alpha = pointer_state.effective_orb_alpha(config.orb_enabled);
+        let orb_alpha = pointer_state.effective_orb_alpha(config.core.orb_enabled);
         let params = RenderParams::from_config(
-            config,
+            &config.core,
             self.width,
             self.height,
             pointer_state.elapsed() as f32,
@@ -375,8 +375,8 @@ impl Drop for X11EglWindow {
 }
 
 /// Runs the X11 desktop-window fallback wallpaper with `VisibilityNotify` occlusion pausing.
-pub fn run_x11(config_path: Option<PathBuf>, initial: Config) -> Result<(), String> {
-    let config_path = config_path.or_else(Config::default_config_path);
+pub fn run_x11(config_path: Option<PathBuf>, initial: LinuxConfig) -> Result<(), String> {
+    let config_path = config_path.or_else(LinuxConfig::default_config_path);
     let mut win = X11EglWindow::create(1280, 720, true, "swirl-wallpaper")?;
     let signals = SignalWatcher::install()?;
     // Write daemon PID file only after X11 init and SIGHUP signal handler are ready.
@@ -392,7 +392,7 @@ pub fn run_x11(config_path: Option<PathBuf>, initial: Config) -> Result<(), Stri
     let root = unsafe { (win.xlib.XRootWindow)(win.dpy, screen) };
 
     let mut config = initial;
-    let mut fps_ctrl = FpsController::new(config.fps_mode);
+    let mut fps_ctrl = FpsController::new(config.core.fps_mode);
     let mut pointer_state = PointerState::new();
     let start_time = Instant::now();
     let mut power_source: PowerSource = read_power_source();
@@ -404,13 +404,13 @@ pub fn run_x11(config_path: Option<PathBuf>, initial: Config) -> Result<(), Stri
     while !signals.should_quit() {
         if signals.take_reload() {
             if let Some(ref path) = config_path {
-                let (reloaded, warn) = Config::reload_or_keep(&config, path);
+                let (reloaded, warn) = LinuxConfig::reload_or_keep(&config, path);
                 if let Some(msg) = warn {
                     eprintln!("swirl-wallpaper: warning: {msg}");
                 }
                 config = reloaded;
-                fps_ctrl.set_mode(config.fps_mode);
-                if !config.orb_enabled {
+                fps_ctrl.set_mode(config.core.fps_mode);
+                if !config.core.orb_enabled {
                     pointer_state.reset_pointer();
                 }
                 needs_redraw = true;
@@ -491,7 +491,7 @@ pub fn run_x11(config_path: Option<PathBuf>, initial: Config) -> Result<(), Stri
                     } else {
                         0.0
                     };
-                    pointer_state.step_with_speed(dt, f64::from(config.speed));
+                    pointer_state.step_with_speed(dt, f64::from(config.core.speed));
                     if let Err(err) = win.render_and_swap(&config, &pointer_state) {
                         eprintln!("swirl-wallpaper: warning: {err}");
                     }

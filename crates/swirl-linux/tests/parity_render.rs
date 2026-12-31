@@ -1,6 +1,6 @@
 use std::f64::consts::TAU;
-use swirl_wallpaper::config::{Config, LogoBrandSetting, LogoLanguage, PalettePreset};
-use swirl_wallpaper::headless::{render_frame_to_file, render_offscreen_rgba};
+use swirl_core::config::{CoreConfig, LogoBrandSetting, LogoLanguage, PalettePreset};
+use swirl_linux::headless::{render_frame_to_file, render_offscreen_rgba};
 use tempfile::TempDir;
 
 const BAYER_4X4: [u32; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
@@ -172,7 +172,7 @@ fn matches_any_band(px: &[u8], bands: &[[u8; 3]; 4], tol: u8) -> bool {
 
 #[test]
 fn test_swirl_only_matches_reference_palette_and_pixels() {
-    let cfg = Config {
+    let cfg = CoreConfig {
         logo_brand: LogoBrandSetting::None,
         ..Default::default()
     };
@@ -226,7 +226,7 @@ fn test_swirl_only_matches_reference_palette_and_pixels() {
 
 #[test]
 fn test_loop_seam_0s_equals_360s() {
-    let cfg = Config {
+    let cfg = CoreConfig {
         logo_brand: LogoBrandSetting::None,
         ..Default::default()
     };
@@ -244,7 +244,7 @@ fn test_portrait_mobile_auto_selects_sygnet_and_preserves_orb_circularity() {
     let height = 1200;
 
     // 1) Portrait 9:20 phone with Auto layout must select 1:1 sygnet centered on screen
-    let logo_cfg = Config::default();
+    let logo_cfg = CoreConfig::default();
     let frame = render_offscreen_rgba(&logo_cfg, width, height, 4.0, None).expect("portrait logo");
     let (min_x, min_y, max_x, max_y) =
         white_bbox(&frame, width, height).expect("portrait sygnet must be visible");
@@ -272,7 +272,7 @@ fn test_portrait_mobile_auto_selects_sygnet_and_preserves_orb_circularity() {
     // Place orb at (0.5, 0.18) where swirl layers are dark at t=0.0 so the orb's circular
     // core stands out cleanly with >= 216px margin to every edge, AND verify exact pixel
     // parity against the circular reference vs a UV-squished counter-example.
-    let orb_cfg = Config {
+    let orb_cfg = CoreConfig {
         palette_preset: PalettePreset::OledDark,
         logo_brand: LogoBrandSetting::None,
         ..Default::default()
@@ -370,11 +370,11 @@ fn test_portrait_mobile_auto_selects_sygnet_and_preserves_orb_circularity() {
 #[test]
 fn test_widescreen_auto_selects_horizontal_pl_and_en_and_ultrawide_bounds() {
     // 16:9 PL vs EN horizontal logos
-    let pl_cfg = Config {
+    let pl_cfg = CoreConfig {
         logo_language: LogoLanguage::Pl,
         ..Default::default()
     };
-    let en_cfg = Config {
+    let en_cfg = CoreConfig {
         logo_language: LogoLanguage::En,
         ..Default::default()
     };
@@ -403,7 +403,7 @@ fn test_widescreen_auto_selects_horizontal_pl_and_en_and_ultrawide_bounds() {
     );
 
     // 32:9 super-ultrawide bounds clamping at maximum scale (Review Focus #2)
-    let ultrawide_cfg = Config {
+    let ultrawide_cfg = CoreConfig {
         logo_scale: 0.75,
         ..Default::default()
     };
@@ -422,7 +422,7 @@ fn test_widescreen_auto_selects_horizontal_pl_and_en_and_ultrawide_bounds() {
 #[test]
 fn test_oled_dark_has_pure_black_band_and_pixelated_logo_mode() {
     // Pure black band present in OLED Dark swirl-only render
-    let swirl_cfg = Config {
+    let swirl_cfg = CoreConfig {
         palette_preset: PalettePreset::OledDark,
         logo_brand: LogoBrandSetting::None,
         ..Default::default()
@@ -447,13 +447,13 @@ fn test_oled_dark_has_pure_black_band_and_pixelated_logo_mode() {
 
     // Logo pixelated mode vs crisp mode (OLED Dark Auto resolves to KNPiMI logo).
     // At 1280x720 with pixel_size=4, vRes=320x180 so every virtual cell is an exact 4x4 block.
-    let crisp_cfg = Config {
+    let crisp_cfg = CoreConfig {
         palette_preset: PalettePreset::OledDark,
         logo_brand: LogoBrandSetting::Auto,
         logo_pixelated: false,
         ..Default::default()
     };
-    let pix_cfg = Config {
+    let pix_cfg = CoreConfig {
         logo_pixelated: true,
         ..crisp_cfg.clone()
     };

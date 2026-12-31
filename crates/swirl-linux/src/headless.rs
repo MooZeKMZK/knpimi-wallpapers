@@ -1,5 +1,3 @@
-use crate::config::Config;
-use crate::gl_renderer::{GlRenderer, RenderParams};
 use glow::{HasContext, PixelUnpackData};
 use image::codecs::jpeg::JpegEncoder;
 use image::{DynamicImage, ImageFormat, RgbaImage};
@@ -8,6 +6,8 @@ use std::fs::{self, File};
 use std::io::BufWriter;
 use std::path::Path;
 use std::sync::Mutex;
+use swirl_core::config::CoreConfig;
+use swirl_core::gl_renderer::{GlRenderer, RenderParams};
 
 const EGL_PLATFORM_SURFACELESS_MESA: egl::Enum = 0x31DD;
 
@@ -168,7 +168,7 @@ impl Drop for HeadlessEglGuard {
 /// Renders a single frame offscreen using a headless EGL/GLES 3.0 context and returns top-down RGBA8.
 /// Returns an empty vector safely when `width == 0 || height == 0`.
 pub fn render_offscreen_rgba(
-    config: &Config,
+    config: &CoreConfig,
     width: u32,
     height: u32,
     elapsed: f32,
@@ -258,7 +258,7 @@ pub fn render_offscreen_rgba(
 
 /// Renders a single frame offscreen and saves it as PNG or JPEG (inferred from extension).
 pub fn render_frame_to_file(
-    config: &Config,
+    config: &CoreConfig,
     width: u32,
     height: u32,
     elapsed: f32,
