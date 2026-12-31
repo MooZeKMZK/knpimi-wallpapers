@@ -163,7 +163,7 @@ pub fn run_preview(config: CoreConfig, width: u32, height: u32) -> Result<(), St
     let start = Instant::now();
     let mut last_tick = start;
     let mut next_frame = start;
-    let mut last_power_poll = start - Duration::from_secs(10);
+    let mut last_power_poll: Option<Instant> = None;
     let mut power = PowerSource::Ac;
     let mut last_cursor: Option<(i32, i32)> = None;
     let mut fps_ctrl = FpsController::new(config.fps_mode);
@@ -173,9 +173,9 @@ pub fn run_preview(config: CoreConfig, width: u32, height: u32) -> Result<(), St
     while state.running {
         let now = Instant::now();
         let now_sec = now.duration_since(start).as_secs_f64();
-        if now.duration_since(last_power_poll) >= Duration::from_secs(2) {
+        if last_power_poll.is_none_or(|t| now.duration_since(t) >= Duration::from_secs(2)) {
             power = read_power_source();
-            last_power_poll = now;
+            last_power_poll = Some(now);
         }
 
         let wait_ms = if state.resized || now >= next_frame {

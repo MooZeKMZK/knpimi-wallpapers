@@ -36,7 +36,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SPI_SETDESKWALLPAPER, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_SHOWWINDOW, WM_CLOSE, WM_DESTROY,
     WM_DISPLAYCHANGE, WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_NCCREATE, WM_PAINT, WM_QUIT,
     WM_RBUTTONUP, WM_WTSSESSION_CHANGE, WNDCLASSEXW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+    WS_DISABLED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE, WTS_SESSION_LOCK,
+    WTS_SESSION_UNLOCK,
 };
 
 const OCCLUDED_POLL_MS: u32 = 250;
@@ -245,7 +246,7 @@ impl WallpaperSurface {
                 WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
                 HOST_WINDOW_CLASS,
                 w!("SwirlWallpaperHost"),
-                WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
+                WS_CHILD | WS_VISIBLE | WS_DISABLED | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
                 0,
                 0,
                 layout.width.max(1) as i32,
@@ -473,7 +474,7 @@ pub fn run_wallpaper(
     let start = Instant::now();
     let mut last_tick = start;
     let mut next_frame = start;
-    let mut last_power_poll = start - POWER_POLL_INTERVAL;
+    let mut last_power_poll: Option<Instant> = None;
     let mut power = PowerSource::Ac;
     let mut last_cursor: Option<(i32, i32)> = None;
     let mut force_redraw = true;
@@ -483,9 +484,9 @@ pub fn run_wallpaper(
         let now = Instant::now();
         let now_sec = now.duration_since(start).as_secs_f64();
 
-        if now.duration_since(last_power_poll) >= POWER_POLL_INTERVAL {
+        if last_power_poll.is_none_or(|t| now.duration_since(t) >= POWER_POLL_INTERVAL) {
             power = read_power_source();
-            last_power_poll = now;
+            last_power_poll = Some(now);
         }
 
         let snap = probe_occlusion(&layout, events.session_locked);
