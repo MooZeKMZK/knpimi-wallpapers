@@ -1,5 +1,5 @@
 use std::time::{Duration, Instant};
-use swirl_core::config::{parse_hex_color, CoreConfig};
+use swirl_core::config::{parse_hex_color, CoreConfig, PalettePreset};
 
 pub const SLIDER_DEBOUNCE: Duration = Duration::from_millis(150);
 
@@ -90,6 +90,22 @@ impl SettingsDraft {
 
     pub fn color_to_rgb(&self) -> [u8; 3] {
         hex_to_rgb(&self.config.color_to, "color_to", FALLBACK_TO_RGB)
+    }
+
+    pub fn set_palette_preset(&mut self, preset: PalettePreset) {
+        if self.config.palette_preset == preset {
+            return;
+        }
+        self.config.palette_preset = preset;
+        if preset != PalettePreset::Custom {
+            if self.color_from_error.take().is_some() {
+                self.color_from_text = self.config.color_from.clone();
+            }
+            if self.color_to_error.take().is_some() {
+                self.color_to_text = self.config.color_to.clone();
+            }
+        }
+        self.mark_immediate_change();
     }
 
     pub fn set_color_from_text(&mut self, text: String) {
@@ -217,7 +233,7 @@ fn rgb_to_hex(rgb: [u8; 3]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use swirl_core::config::{PalettePreset, MAX_PIXEL_SIZE};
+    use swirl_core::config::MAX_PIXEL_SIZE;
 
     fn sample_extra() -> PlatformExtra {
         PlatformExtra::Linux {
@@ -307,5 +323,49 @@ mod tests {
             .expect("commit should succeed");
         assert_eq!(committed.pixel_size, MAX_PIXEL_SIZE);
         assert_eq!(committed.color_to, "#12abef");
+    }
+
+    #[test]
+    fn test_leaving_custom_preset_clears_invalid_hex_and_unblocks_commit() {
+        let mut draft = SettingsDraft::new(CoreConfig::default(), sample_extra());
+        let t0 = Instant::now();
+
+        draft.set_palette_preset(PalettePreset::Custom);
+        assert_eq!(draft.take_ready_commit(t0).unwrap().palette_preset, PalettePreset::Custom);
+
+        draft.set_color_from_text("#12".to_string());
+        draft.set_color_to_text("#zz".to_string());
+        assert!(draft.color_error().is_some());
+        assert_eq!(draft.take_ready_commit(t0), None);
+
+        draft.set_palette_preset(PalettePreset::Cybersec);
+        assert_eq!(draft.color_error(), None);
+        assert_eq!(draft.color_from_text(), "#9f64a6");
+        assert_eq!(draft.color_to_text(), "#2e64ae");
+
+        let committed = draft
+            .take_ready_commit(t0)
+            .expect("switching away from Custom must unblock and commit");
+        assert_eq!(committed.palette_preset, PalettePreset::Cybersec);
+        assert_eq!(committed.color_from, "#9f64a6");
+        assert_eq!(committed.color_to, "#2e64ae");
+
+        // Subsequent edits commit normally.
+        draft.config_mut().orb_enabled = false;
+        draft.mark_immediate_change();
+        let next = draft
+            .take_ready_commit(t0)
+            .expect("subsequent edits should commit normally");
+        assert!(!next.orb_enabled);
+
+        // Re-entering Custom displays the last valid saved hex strings with no error.
+        draft.set_palette_preset(PalettePreset::Custom);
+        assert_eq!(draft.color_error(), None);
+        assert_eq!(draft.color_from_text(), "#9f64a6");
+        assert_eq!(draft.color_to_text(), "#2e64ae");
+        assert_eq!(
+            draft.take_ready_commit(t0).unwrap().palette_preset,
+            PalettePreset::Custom
+        );
     }
 }

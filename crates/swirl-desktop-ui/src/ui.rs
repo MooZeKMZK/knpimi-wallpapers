@@ -138,13 +138,9 @@ where
             .spacing([16.0, 8.0])
             .show(ui, |ui| {
                 ui.label("Preset");
-                if enum_combo(
-                    ui,
-                    "palette_preset",
-                    &mut self.draft.config_mut().palette_preset,
-                    PALETTE_PRESETS,
-                ) {
-                    self.draft.mark_immediate_change();
+                let mut preset = self.draft.config().palette_preset;
+                if enum_combo(ui, "palette_preset", &mut preset, PALETTE_PRESETS) {
+                    self.draft.set_palette_preset(preset);
                 }
                 ui.end_row();
 
