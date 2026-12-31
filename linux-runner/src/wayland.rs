@@ -1,7 +1,7 @@
 use crate::config::Config;
 use crate::fps::{FpsController, PointerState};
 use crate::gl_renderer::{GlRenderer, RenderParams};
-use crate::pid::PidFile;
+use crate::pid::DaemonLock;
 use crate::power::{read_power_source, PowerSource};
 use crate::signals::SignalWatcher;
 use khronos_egl as egl;
@@ -648,6 +648,16 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandApp {
 
 /// Runs the native Wayland `wlr-layer-shell` background wallpaper across all connected outputs.
 pub fn run_wayland(config_path: Option<PathBuf>, initial: Config) -> Result<(), String> {
+    let mut daemon_lock = DaemonLock::acquire_default().map_err(|e| e.to_string())?;
+    run_wayland_with_lock(config_path, initial, &mut daemon_lock)
+}
+
+/// Runs the native Wayland `wlr-layer-shell` background wallpaper using a pre-acquired single-instance lock.
+pub fn run_wayland_with_lock(
+    config_path: Option<PathBuf>,
+    initial: Config,
+    daemon_lock: &mut DaemonLock,
+) -> Result<(), String> {
     let conn = Connection::connect_to_env()
         .map_err(|e| format!("failed to connect to Wayland display: {e}"))?;
     let display = conn.display();
@@ -692,13 +702,9 @@ pub fn run_wayland(config_path: Option<PathBuf>, initial: Config) -> Result<(), 
         .map_err(|e| format!("Wayland configure roundtrip failed: {e}"))?;
 
     // Write daemon PID file only after Wayland init and SIGHUP signal handler are ready.
-    let _pid_file = match PidFile::create_default() {
-        Ok(guard) => Some(guard),
-        Err(err) => {
-            eprintln!("swirl-wallpaper: warning: failed to write PID file: {err}");
-            None
-        }
-    };
+    if let Err(err) = daemon_lock.write_pid() {
+        eprintln!("swirl-wallpaper: warning: failed to write PID file: {err}");
+    }
 
     let mut power_source: PowerSource = read_power_source();
     let mut last_power_check = Instant::now();
@@ -791,7 +797,9 @@ pub fn run_wayland(config_path: Option<PathBuf>, initial: Config) -> Result<(), 
             if ret < 0 {
                 let err = std::io::Error::last_os_error();
                 drop(guard);
-                if err.raw_os_error() != Some(libc::EINTR) {
+                if err.raw_os_error() == Some(libc::EINTR) {
+                    signals.drain();
+                } else {
                     return Err(format!("poll() failed in Wayland loop: {err}"));
                 }
             } else {

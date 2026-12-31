@@ -1,7 +1,7 @@
 use crate::config::Config;
 use crate::fps::{FpsController, PointerState};
 use crate::gl_renderer::{GlRenderer, RenderParams};
-use crate::pid::PidFile;
+use crate::pid::DaemonLock;
 use crate::power::{read_power_source, PowerSource};
 use crate::signals::SignalWatcher;
 use khronos_egl as egl;
@@ -376,17 +376,23 @@ impl Drop for X11EglWindow {
 
 /// Runs the X11 desktop-window fallback wallpaper with `VisibilityNotify` occlusion pausing.
 pub fn run_x11(config_path: Option<PathBuf>, initial: Config) -> Result<(), String> {
+    let mut daemon_lock = DaemonLock::acquire_default().map_err(|e| e.to_string())?;
+    run_x11_with_lock(config_path, initial, &mut daemon_lock)
+}
+
+/// Runs the X11 desktop-window fallback wallpaper using a pre-acquired single-instance lock.
+pub fn run_x11_with_lock(
+    config_path: Option<PathBuf>,
+    initial: Config,
+    daemon_lock: &mut DaemonLock,
+) -> Result<(), String> {
     let config_path = config_path.or_else(Config::default_config_path);
     let mut win = X11EglWindow::create(1280, 720, true, "swirl-wallpaper")?;
     let signals = SignalWatcher::install()?;
     // Write daemon PID file only after X11 init and SIGHUP signal handler are ready.
-    let _pid_file = match PidFile::create_default() {
-        Ok(guard) => Some(guard),
-        Err(err) => {
-            eprintln!("swirl-wallpaper: warning: failed to write PID file: {err}");
-            None
-        }
-    };
+    if let Err(err) = daemon_lock.write_pid() {
+        eprintln!("swirl-wallpaper: warning: failed to write PID file: {err}");
+    }
 
     let screen = unsafe { (win.xlib.XDefaultScreen)(win.dpy) };
     let root = unsafe { (win.xlib.XRootWindow)(win.dpy, screen) };
@@ -531,7 +537,9 @@ pub fn run_x11(config_path: Option<PathBuf>, initial: Config) -> Result<(), Stri
         let ret = unsafe { libc::poll(pollfds.as_mut_ptr(), 2, timeout_ms) };
         if ret < 0 {
             let err = std::io::Error::last_os_error();
-            if err.raw_os_error() != Some(libc::EINTR) {
+            if err.raw_os_error() == Some(libc::EINTR) {
+                signals.drain();
+            } else {
                 return Err(format!("poll() failed in X11 loop: {err}"));
             }
         } else if ret > 0 && (pollfds[1].revents & libc::POLLIN) != 0 {

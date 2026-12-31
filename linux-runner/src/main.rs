@@ -8,7 +8,7 @@ use swirl_wallpaper::config::{
     parse_hex_color, BackendChoice, BackgroundShape, Config, FpsMode, LogoBrandSetting,
     LogoLanguage, LogoLayout, LogoPosition, PalettePreset,
 };
-use swirl_wallpaper::pid::{self, ReloadStatus};
+use swirl_wallpaper::pid::{self, DaemonLock, ReloadAllStatus};
 use swirl_wallpaper::{headless, preview, wayland, x11};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -558,14 +558,28 @@ fn run_set(args: SetArgs, fallback_config: Option<PathBuf>) -> Result<(), String
         );
     } else {
         let pid_path = pid::default_pid_path();
-        match pid::reload_running_daemon(&pid_path) {
-            ReloadStatus::Reloaded(pid) => {
+        match pid::reload_running_daemons(&pid_path) {
+            ReloadAllStatus::Reloaded(pids) if pids.len() == 1 => {
                 println!(
-                    "Saved config to {}; reloaded running swirl-wallpaper (pid {pid}).",
-                    config_path.display()
+                    "Saved config to {}; reloaded running swirl-wallpaper (pid {}).",
+                    config_path.display(),
+                    pids[0]
                 );
             }
-            ReloadStatus::NotRunning | ReloadStatus::SkippedUnrelated(_) => {
+            ReloadAllStatus::Reloaded(pids) => {
+                let joined = pids
+                    .iter()
+                    .map(u32::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                println!(
+                    "Saved config to {}; reloaded {} running swirl-wallpaper instances (pids {}).",
+                    config_path.display(),
+                    pids.len(),
+                    joined
+                );
+            }
+            ReloadAllStatus::NotRunning => {
                 println!(
                     "Saved config to {}; swirl-wallpaper is not running.",
                     config_path.display()
@@ -661,26 +675,34 @@ fn run(cli: Cli) -> Result<(), String> {
         return preview::run_preview(config, width, height);
     }
 
+    let mut daemon_lock = DaemonLock::acquire_default().map_err(|e| e.to_string())?;
+
     let has_wayland = env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
     let has_x11 = env::var_os("DISPLAY").is_some_and(|v| !v.is_empty());
 
     match config.backend {
-        BackendChoice::Wayland => wayland::run_wayland(config_path, config),
-        BackendChoice::X11 => x11::run_x11(config_path, config),
+        BackendChoice::Wayland => {
+            wayland::run_wayland_with_lock(config_path, config, &mut daemon_lock)
+        }
+        BackendChoice::X11 => x11::run_x11_with_lock(config_path, config, &mut daemon_lock),
         BackendChoice::Auto => {
             if has_wayland {
-                match wayland::run_wayland(config_path.clone(), config.clone()) {
+                match wayland::run_wayland_with_lock(
+                    config_path.clone(),
+                    config.clone(),
+                    &mut daemon_lock,
+                ) {
                     Ok(()) => Ok(()),
                     Err(wl_err) if has_x11 => {
                         eprintln!(
                             "swirl-wallpaper: warning: Wayland backend failed ({wl_err}); falling back to X11"
                         );
-                        x11::run_x11(config_path, config)
+                        x11::run_x11_with_lock(config_path, config, &mut daemon_lock)
                     }
                     Err(wl_err) => Err(wl_err),
                 }
             } else if has_x11 {
-                x11::run_x11(config_path, config)
+                x11::run_x11_with_lock(config_path, config, &mut daemon_lock)
             } else {
                 Err(
                     "no Wayland (WAYLAND_DISPLAY) or X11 (DISPLAY) session detected; use --render-frame for headless output"
