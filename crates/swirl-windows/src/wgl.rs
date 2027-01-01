@@ -8,8 +8,8 @@ use windows::Win32::Foundation::{FreeLibrary, HINSTANCE, HMODULE, HWND};
 use windows::Win32::Graphics::Gdi::{GetDC, ReleaseDC, HDC};
 use windows::Win32::Graphics::OpenGL::{
     wglCreateContext, wglDeleteContext, wglGetProcAddress, wglMakeCurrent, ChoosePixelFormat,
-    SetPixelFormat, SwapBuffers, HGLRC, PFD_DOUBLEBUFFER, PFD_DRAW_TO_WINDOW, PFD_MAIN_PLANE,
-    PFD_SUPPORT_OPENGL, PFD_TYPE_RGBA, PIXELFORMATDESCRIPTOR,
+    DescribePixelFormat, SetPixelFormat, SwapBuffers, HGLRC, PFD_DOUBLEBUFFER, PFD_DRAW_TO_WINDOW,
+    PFD_MAIN_PLANE, PFD_SUPPORT_OPENGL, PFD_TYPE_RGBA, PIXELFORMATDESCRIPTOR,
 };
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -59,6 +59,23 @@ fn basic_pfd() -> PIXELFORMATDESCRIPTOR {
         cStencilBits: 0,
         iLayerType: PFD_MAIN_PLANE.0 as u8,
         ..Default::default()
+    }
+}
+
+fn describe_pixel_format_or_basic(hdc: HDC, pixel_format: i32) -> PIXELFORMATDESCRIPTOR {
+    let mut pfd = PIXELFORMATDESCRIPTOR::default();
+    let max_idx = unsafe {
+        DescribePixelFormat(
+            hdc,
+            pixel_format,
+            size_of::<PIXELFORMATDESCRIPTOR>() as u32,
+            Some(&mut pfd),
+        )
+    };
+    if max_idx == 0 {
+        basic_pfd()
+    } else {
+        pfd
     }
 }
 
@@ -149,7 +166,8 @@ fn load_wgl_extensions() -> Result<WglExtensions, String> {
     if format == 0 {
         return Err("ChoosePixelFormat failed for WGL dummy window".to_string());
     }
-    unsafe { SetPixelFormat(hdc, format, &pfd) }
+    let chosen_pfd = describe_pixel_format_or_basic(hdc, format);
+    unsafe { SetPixelFormat(hdc, format, &chosen_pfd) }
         .map_err(|e| format!("SetPixelFormat failed for WGL dummy window: {e}"))?;
 
     let hglrc = unsafe { wglCreateContext(hdc) }
@@ -252,7 +270,7 @@ impl WglContext {
             return Err("wglChoosePixelFormatARB found no compatible RGBA pixel format".to_string());
         }
 
-        let pfd = basic_pfd();
+        let pfd = describe_pixel_format_or_basic(hdc, pixel_format);
         if let Err(err) = unsafe { SetPixelFormat(hdc, pixel_format, &pfd) } {
             unsafe {
                 let _ = ReleaseDC(Some(hwnd), hdc);

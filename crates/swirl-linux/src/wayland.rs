@@ -728,7 +728,8 @@ pub fn run_wayland(
             }
         }
 
-        if signals.take_reload() || tray_reload {
+        let sighup_reload = signals.take_reload();
+        if sighup_reload || tray_reload {
             tray_reload = false;
             if let Some(ref path) = config_path {
                 let (reloaded, warn) = LinuxConfig::reload_or_keep(&config, path);
@@ -743,8 +744,10 @@ pub fn run_wayland(
                 for out in app.outputs.values_mut() {
                     out.needs_redraw = true;
                 }
-                if let Some(ref tray) = tray {
-                    tray.update_config(&config);
+                if sighup_reload {
+                    if let Some(ref tray) = tray {
+                        tray.update_config(&config);
+                    }
                 }
             }
         }

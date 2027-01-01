@@ -30,10 +30,10 @@ Each release includes `swirl-wallpaper-<tag>-linux-x86_64.tar.gz`, `swirl-wallpa
 
 ### Windows (`x86_64`)
 
-1. Download the standalone `swirl-wallpaper-*-windows-x86_64.exe` and run it.
+1. Download the standalone `swirl-wallpaper-<tag>-windows-x86_64.exe` and run it (optionally rename it to `swirl-wallpaper.exe` for convenience).
    - Because this club release is not code-signed, Windows SmartScreen may show a warning: click **More info → Run anyway**.
 2. Use the system tray icon to switch presets/branding/FPS, open the **Settings** window, or toggle **Start with Windows**.
-3. You can also manage settings from a terminal with `swirl-wallpaper-win.exe set`, `swirl-wallpaper-win.exe show`, and `swirl-wallpaper-win.exe settings`.
+3. You can also manage settings from a terminal with the downloaded executable (e.g. `.\swirl-wallpaper-<tag>-windows-x86_64.exe set`, `.\swirl-wallpaper-<tag>-windows-x86_64.exe show`, and `.\swirl-wallpaper-<tag>-windows-x86_64.exe settings`, or `.\swirl-wallpaper.exe ...` if renamed; local source builds produce `swirl-wallpaper-win.exe`).
 
 ### Android 15+ (`arm64-v8a`)
 

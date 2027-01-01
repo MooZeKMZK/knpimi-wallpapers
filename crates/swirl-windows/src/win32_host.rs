@@ -18,7 +18,9 @@ use swirl_core::gl_renderer::RenderParams;
 use swirl_core::power::PowerSource;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, PAINTSTRUCT};
+use windows::Win32::Graphics::Gdi::{
+    BeginPaint, EndPaint, RedrawWindow, PAINTSTRUCT, RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::RemoteDesktop::{
@@ -28,16 +30,16 @@ use windows::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowW, GetCursorPos,
     GetWindowLongPtrW, GetWindowRect, MsgWaitForMultipleObjectsEx, PeekMessageW,
     RegisterClassExW, RegisterWindowMessageW, SetWindowLongPtrW, SetWindowPos,
     SystemParametersInfoW, TranslateMessage, UnregisterClassW, CREATESTRUCTW, CS_OWNDC,
     GWLP_USERDATA, HWND_BOTTOM, MSG, MWMO_INPUTAVAILABLE, PM_REMOVE, QS_ALLINPUT, SPIF_SENDCHANGE,
-    SPI_SETDESKWALLPAPER, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_SHOWWINDOW, WM_CLOSE, WM_DESTROY,
-    WM_DISPLAYCHANGE, WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_NCCREATE, WM_PAINT, WM_QUIT,
-    WM_RBUTTONUP, WM_WTSSESSION_CHANGE, WNDCLASSEXW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
-    WS_DISABLED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE, WTS_SESSION_LOCK,
-    WTS_SESSION_UNLOCK,
+    SPI_GETDESKWALLPAPER, SPI_SETDESKWALLPAPER, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_ERASEBKGND,
+    WM_LBUTTONDBLCLK, WM_NCCREATE, WM_PAINT, WM_QUIT, WM_RBUTTONUP, WM_WTSSESSION_CHANGE,
+    WNDCLASSEXW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_DISABLED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 
 const OCCLUDED_POLL_MS: u32 = 250;
@@ -338,6 +340,61 @@ impl WallpaperSurface {
     }
 }
 
+fn capture_current_wallpaper_path() -> Vec<u16> {
+    let mut buf = vec![0u16; 1024];
+    let res = unsafe {
+        SystemParametersInfoW(
+            SPI_GETDESKWALLPAPER,
+            buf.len() as u32,
+            Some(buf.as_mut_ptr().cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    if res.is_err() {
+        return Vec::new();
+    }
+    if let Some(nul_pos) = buf.iter().position(|&c| c == 0) {
+        buf.truncate(nul_pos + 1);
+    } else {
+        buf.push(0);
+    }
+    if buf[0] == 0 {
+        Vec::new()
+    } else {
+        buf
+    }
+}
+
+fn restore_wallpaper_on_exit(saved_wallpaper: &[u16]) {
+    if !saved_wallpaper.is_empty()
+        && saved_wallpaper[0] != 0
+        && saved_wallpaper.last() == Some(&0)
+    {
+        unsafe {
+            let _ = SystemParametersInfoW(
+                SPI_SETDESKWALLPAPER,
+                0,
+                Some(saved_wallpaper.as_ptr().cast_mut().cast()),
+                SPIF_SENDCHANGE,
+            );
+        }
+        return;
+    }
+
+    // Solid-color desktop (or unavailable path): avoid passing NULL to
+    // SPI_SETDESKWALLPAPER, which clears the session wallpaper on Windows 10/11.
+    if let Ok(progman) = unsafe { FindWindowW(w!("Progman"), PCWSTR::null()) } {
+        unsafe {
+            let _ = RedrawWindow(
+                Some(progman),
+                None,
+                None,
+                RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN,
+            );
+        }
+    }
+}
+
 pub fn run_wallpaper(
     config_path: Option<PathBuf>,
     initial_config: CoreConfig,
@@ -446,6 +503,7 @@ pub fn run_wallpaper(
         }
     };
 
+    let saved_wallpaper = capture_current_wallpaper_path();
     let mut layout = query_monitors();
     let mut surface = match WallpaperSurface::create(hinstance, &mut events, &layout) {
         Ok(s) => Some(s),
@@ -694,7 +752,7 @@ pub fn run_wallpaper(
         let _ = DestroyWindow(control_hwnd);
         let _ = UnregisterClassW(HOST_WINDOW_CLASS, Some(hinstance));
         let _ = UnregisterClassW(CONTROL_WINDOW_CLASS, Some(hinstance));
-        let _ = SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, None, SPIF_SENDCHANGE);
     }
+    restore_wallpaper_on_exit(&saved_wallpaper);
     Ok(())
 }
