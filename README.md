@@ -1,17 +1,56 @@
 # Universal Dithered Swirl Animated Wallpaper
 
-Ultra-lightweight procedural GPU animated wallpaper for **Linux**, **Windows**, and **Android 17** branded for **KNPiMI** (*Koło Naukowe Programistów i Miłośników Informatyki*) and its sections (**WebDev**, **Data&AI**, **CyberSec**).
+Ultra-lightweight native procedural GPU animated wallpaper for **Linux**, **Windows**, and **Android 15+** branded for **KNPiMI** (*Koło Naukowe Programistów i Miłośników Informatyki*) and its sections (**WebDev**, **Data&AI**, **CyberSec**).
 
 ![KNPiMI default desktop wallpaper animated runtime preview](docs/screenshots/knpimi-preview.gif)
+
+## Download (Single Link for KNPiMI Peers)
+
+Grab the latest release for every platform from one link:
+
+**[GitHub Releases — Latest](https://github.com/MooZeKMZK/knpimi-wallpapers/releases/latest)**
+
+Each release includes `swirl-wallpaper-<tag>-linux-x86_64.tar.gz`, `swirl-wallpaper-<tag>-windows-x86_64.exe`, `swirl-wallpaper-<tag>-android15-arm64.apk`, and `SHA256SUMS.txt` for checksum verification.
+
+### Linux (`x86_64`)
+
+1. Download `swirl-wallpaper-*-linux-x86_64.tar.gz` and extract it:
+   ```bash
+   mkdir -p swirl-wallpaper
+   tar -xzf swirl-wallpaper-*-linux-x86_64.tar.gz -C swirl-wallpaper
+   cd swirl-wallpaper
+   ./install.sh --no-build
+   systemctl --user daemon-reload
+   systemctl --user enable --now swirl-wallpaper
+   ```
+2. Use the system tray icon (StatusNotifierItem) or CLI to customize live:
+   - `swirl-wallpaper settings` — open the graphical Settings window
+   - `swirl-wallpaper set --preset cybersec --lang en` — update config and reload immediately
+   - `swirl-wallpaper show` — print the active TOML configuration
+
+### Windows (`x86_64`)
+
+1. Download the standalone `swirl-wallpaper-*-windows-x86_64.exe` and run it.
+   - Because this club release is not code-signed, Windows SmartScreen may show a warning: click **More info → Run anyway**.
+2. Use the system tray icon to switch presets/branding/FPS, open the **Settings** window, or toggle **Start with Windows**.
+3. You can also manage settings from a terminal with `swirl-wallpaper-win.exe set`, `swirl-wallpaper-win.exe show`, and `swirl-wallpaper-win.exe settings`.
+
+### Android 15+ (`arm64-v8a`)
+
+1. Download and install `swirl-wallpaper-*-android15-arm64.apk` (allow installing from unknown sources if prompted).
+2. Open **Swirl Wallpaper** (picker label: **KNPiMI Swirl**), customize the live preview, and tap **Set as Wallpaper**.
+
+---
 
 Three counter-rotating analytical conic-gradient layers (24 s CW, 18 s CCW, 30 s CW; seamless 360-second loop) plus a smooth Gaussian pointer/touch orb are screen-blended, quantized into 4 palette bands, and shaded with 4×4 Bayer ordered dithering on a crisp virtual pixel grid — composited in a single GPU pass with a packed `2048×2048` monochrome white club logo atlas.
 
 ## Features
 
+- **Shared native Rust core (`crates/swirl-core`):** identical configuration schema, power/FPS scheduler, and OpenGL renderer shared across Linux, Windows, and Android 15+.
 - **Responsive club & section branding:** `Auto (Match Preset)` default plus explicit `KNPiMI`, `WebDev`, `Data&AI`, `CyberSec`, or `None`. Automatically selects monochrome white **horizontal logos with text (`PL` / `EN`)** on widescreen/landscape (`aspect >= 1.2`) and **1:1 sygnets** on portrait/mobile/square screens (`aspect < 1.2`), per monitor.
 - **6 palette presets:** `KNPiMI` (`#2e64ae` → `#9f64a6`), `WebDev` (`#102a4c` → `#2e64ae`), `Data&AI` (`#2b1830` → `#9f64a6`), `CyberSec` (`#0b2418` → `#2e8555`), `OLED Dark` (`#000000` → `#5c3a66`), and `Custom`.
-- **Single-source-of-truth shader math:** `shaders/swirl_core.glsl` + `shaders/atlas_layout.json` generate both the native Linux GLES 3.00 shader and the Wallpaper Engine HLSL / Android GLES 3.0 shader.
-- **Ultra-low resource usage:** single `2048×2048` logo atlas uploaded as `GL_R8` (~4 MB VRAM) on Linux and BC3/ETC2 (~2–4 MB VRAM) in Wallpaper Engine; true sleep-paced render loop with zero busy-spinning and `0` FPS pause when occluded.
+- **Single-source-of-truth shader math:** `shaders/swirl_core.glsl` + `shaders/atlas_layout.json` generate both GLES 3.00 shaders (Linux / Android 15+) and Desktop GL 3.30 Core shaders (Windows).
+- **Ultra-low resource usage:** single `2048×2048` logo atlas uploaded as `GL_R8` (~4 MB VRAM) on every platform; true sleep-paced render loop with zero busy-spinning and `0` FPS pause when occluded.
 
 ## Runtime Previews
 
@@ -35,15 +74,13 @@ Captured directly from the live GLES 3.0 shader via `swirl-wallpaper --render-fr
 
 ---
 
-## Linux Native Runner (`linux-runner/`)
+## Linux Native Runner (`crates/swirl-linux`)
 
 Supports **Wayland** (`wlr-layer-shell`: COSMIC, Hyprland, Sway, River, Niri, etc., with independent multi-monitor aspect ratio & DPI scale handling) and **X11** fallback (EWMH desktop window with `VisibilityNotify` occlusion pausing).
 
-### Build & Install
+### Build from Source & Install
 
-Requirements: Rust toolchain, `libEGL`, `libGLESv2`, `libwayland-client`, `libwayland-egl`, `libX11`.
-
-Use the single-package installer at the repository root to build and install the `swirl-wallpaper` binary (with built-in `set` and `show` subcommands), `systemd --user` service unit, and default config (without overwriting an existing `config.toml`):
+Requirements: Rust toolchain, `libEGL`, `libGLESv2`, `libwayland-client`, `libwayland-egl`, `libX11`, `libxkbcommon`.
 
 ```bash
 ./install.sh
@@ -59,19 +96,21 @@ Installer options:
 - `--no-build` — skip `cargo build --release` and install an already built binary
 - `--uninstall` — remove the installed binary and systemd unit while preserving `config.toml`
 
-Manual build (if you prefer not to use `./install.sh`):
+Manual build:
 
 ```bash
-cd linux-runner
-cargo build --release
+cargo build --release -p swirl-linux
 install -Dm755 target/release/swirl-wallpaper ~/.local/bin/swirl-wallpaper
 ```
 
-### Changing Settings Live (`swirl-wallpaper set` & `show`)
+### Changing Settings Live (`settings`, `set`, `show`)
 
-The single `swirl-wallpaper` binary includes `set` and `show` subcommands to update `$XDG_CONFIG_HOME/swirl-wallpaper/config.toml` (default `~/.config/swirl-wallpaper/config.toml`) atomically and live-reload a running wallpaper daemon via `SIGHUP`:
+The single `swirl-wallpaper` binary includes a StatusNotifierItem system tray icon, a graphical `settings` window, and `set` / `show` CLI subcommands backed by `$XDG_CONFIG_HOME/swirl-wallpaper/config.toml` (default `~/.config/swirl-wallpaper/config.toml`):
 
 ```bash
+# Open the graphical settings window
+swirl-wallpaper settings
+
 # Switch preset and language live (only explicitly passed keys change)
 swirl-wallpaper set --preset cybersec --lang en
 
@@ -100,7 +139,7 @@ You can also edit `config.toml` directly and send `SIGHUP` manually (`systemctl 
 
 ### Frame Rate Modes (`fps_mode`)
 
-- **`auto` (default):** `15` FPS idle → ramps to `60` FPS on AC power or `30` FPS on battery (`/sys/class/power_supply/*/status`, AC fallback on desktops) on pointer motion, holds for `1.5 s` before stepping back to `15` FPS → pauses to `0` FPS when occluded/invisible.
+- **`auto` (default):** `15` FPS idle → ramps to `60` FPS on AC power or `30` FPS on battery (AC fallback on desktops) on pointer motion, holds for `1.5 s` before stepping back to `15` FPS → pauses to `0` FPS when occluded/invisible.
 - **`15` / `30` / `60`:** Static locked cadence while still pausing cleanly to `0` FPS when occluded.
 
 ### Windowed Preview & Headless Rendering
@@ -124,30 +163,55 @@ Render a single frame headlessly (PNG or JPEG):
 swirl-wallpaper --render-frame frame.png --size 1920x1080 --preset knpimi --lang pl --time 8.0
 ```
 
-Run `swirl-wallpaper --help` to see all CLI override flags.
+Run `swirl-wallpaper --help` to see all CLI override flags (including `--no-tray`).
 
 ---
 
-## Windows & Android 17 (Wallpaper Engine)
+## Windows Native Runner (`crates/swirl-windows`)
 
-The `wallpaper-engine/` folder is a complete, self-contained Wallpaper Engine **Scene** package (also compatible with `linux-wallpaperengine`), exposing all 14 user properties (`palette_preset`, `color_from`, `color_to`, `logo_brand`, `logo_language`, `logo_layout`, `logo_position`, `logo_scale`, `logo_opacity`, `logo_pixelated`, `pixel_size`, `max_dim`, `orb_enabled`, `speed`) and automatic desktop/mobile logo switching via `g_Screen`.
+Standalone Win32 + Desktop GL 3.30 Core desktop wallpaper runner (`swirl-wallpaper-win.exe`) with WorkerW desktop embedding, multi-monitor aspect-aware logo rendering, occlusion pausing, system tray menu, graphical **Settings** window, optional **Start with Windows** registry entry, and CLI configuration (`%APPDATA%\swirl-wallpaper\config.toml`).
 
-- **FPS:** Configure static `15`, `30`, or `60` FPS in Wallpaper Engine's Performance settings (WE handles fullscreen/maximized/battery auto-pause automatically).
-- **Workshop publish & Android 17 `.mpkg` export:** See [wallpaper-engine/README-WE.md](wallpaper-engine/README-WE.md) for step-by-step instructions to open `wallpaper-engine/` in the Windows Wallpaper Engine Editor, verify Desktop + Mobile previews, publish to Steam Workshop, and export `.mpkg` for Android 17.
+Build from source on Windows:
+
+```powershell
+cargo build --release -p swirl-windows
+```
+
+The compiled executable is written to `target/release/swirl-wallpaper-win.exe`.
+
+---
+
+## Android 15+ Live Wallpaper (`crates/swirl-android`, `android/`)
+
+Native `arm64-v8a` GLES 3.00 live wallpaper (`minSdk = 35`, `targetSdk = 35`) with 16 KB ELF page-size alignment (`-Wl,-z,max-page-size=16384` and `useLegacyPackaging = false`), Kotlin/Jetpack Compose live preview editor, and one-tap **Set as Wallpaper**.
+
+Build from source (requires JDK 21, Gradle 8.11+, Android SDK 35, NDK r28, `aarch64-linux-android` Rust target, and `cargo-ndk`):
+
+```bash
+rustup target add aarch64-linux-android
+cargo install cargo-ndk
+cargo ndk -t arm64-v8a -p 35 -o android/app/src/main/jniLibs build --release -p swirl-android
+gradle -p android testDebugUnitTest assembleDebug
+```
 
 ---
 
 ## Repository Layout & Verification
 
 ```text
+.github/workflows/         Unified CI and single-link GitHub Release workflows
 assets/logos/              12 source monochrome white PNGs (4 sygnets, 4 PL, 4 EN)
 assets/logo_atlas.png      Generated 2048x2048 atlas with 4px transparent gutters
+crates/swirl-core/         Shared config, power/FPS pacing, GL renderer, tray icon
+crates/swirl-desktop-ui/   Shared on-demand egui settings window (Linux & Windows)
+crates/swirl-linux/        Native Wayland/X11/GLES 3.00 runner, tray, systemd unit
+crates/swirl-windows/      Native Win32/WGL/GL 3.30 runner, tray, startup helper
+crates/swirl-android/      Native Android 15+ JNI/EGL/GLES 3.00 library (libswirl_android.so)
+android/                   Android 15+ Gradle project (Kotlin/Compose preview + wallpaper service)
 docs/screenshots/          Runtime animated GIF & desktop (16:9) / mobile (9:20) PNG previews
 shaders/swirl_core.glsl    Canonical swirl + Bayer4 + logo composite math
 shaders/atlas_layout.json  Generated atlas slot UVs and intrinsic aspect ratios
-tools/                     Atlas builder, dual-target shader emitter, WE validator + tests
-wallpaper-engine/          Complete Wallpaper Engine Scene (Windows & Android 17)
-linux-runner/              Native Rust Wayland/X11/GLES3 runner + tests + systemd unit
+tools/                     Atlas builder, dual-target shader emitter + Python unit tests
 install.sh                 Single-package Linux installer / uninstaller
 ```
 
@@ -157,8 +221,7 @@ Regenerate assets/shaders and run the full test suite:
 python3 tools/build_atlas.py
 python3 tools/emit_shaders.py
 python3 -m unittest discover -s tools/tests -v
-python3 tools/validate_we.py wallpaper-engine
 
-cargo test --manifest-path linux-runner/Cargo.toml
-cargo clippy --manifest-path linux-runner/Cargo.toml --all-targets -- -D warnings
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
 ```

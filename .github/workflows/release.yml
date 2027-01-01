@@ -1,0 +1,306 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag name (e.g. v0.2.0)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Resolve release tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine release tag
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          SHA_SHORT: ${{ github.sha }}
+        run: |
+          if [[ "${EVENT_NAME}" == "push" ]]; then
+            TAG="${REF_NAME}"
+          elif [[ -n "${INPUT_TAG}" ]]; then
+            TAG="${INPUT_TAG}"
+          else
+            VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
+            TAG="v${VERSION}-dispatch-${SHA_SHORT:0:7}"
+          fi
+          if [[ ! "${TAG}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "ERROR: Invalid release tag '${TAG}'" >&2
+            exit 1
+          fi
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+
+  build-linux:
+    name: Build Linux release tarball
+    needs: prepare
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 \
+            libgles2 \
+            libgl1-mesa-dri \
+            libegl1-mesa-dev \
+            libgles2-mesa-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxkbcommon-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies and build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build swirl-linux release binary
+        run: cargo build --release -p swirl-linux
+
+      - name: Package Linux release tarball
+        run: |
+          mkdir -p dist/stage
+          install -Dm755 target/release/swirl-wallpaper dist/stage/swirl-wallpaper
+          install -Dm755 install.sh dist/stage/install.sh
+          install -Dm644 crates/swirl-linux/systemd/swirl-wallpaper.service dist/stage/swirl-wallpaper.service
+          install -Dm644 crates/swirl-linux/config.example.toml dist/stage/config.example.toml
+          tar -C dist/stage -czf "dist/swirl-wallpaper-${RELEASE_TAG}-linux-x86_64.tar.gz" \
+            swirl-wallpaper \
+            install.sh \
+            swirl-wallpaper.service \
+            config.example.toml
+
+      - name: Upload Linux release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-release
+          path: dist/swirl-wallpaper-${{ needs.prepare.outputs.tag }}-linux-x86_64.tar.gz
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows release executable
+    needs: prepare
+    runs-on: windows-latest
+    env:
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies and build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build swirl-windows release binary
+        run: cargo build --release -p swirl-windows
+
+      - name: Package Windows release executable
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item -Path "target/release/swirl-wallpaper-win.exe" -Destination "dist/swirl-wallpaper-$env:RELEASE_TAG-windows-x86_64.exe"
+
+      - name: Upload Windows release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: dist/swirl-wallpaper-${{ needs.prepare.outputs.tag }}-windows-x86_64.exe
+          if-no-files-found: error
+
+  build-android:
+    name: Build Android 15+ release APK
+    needs: prepare
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate and decode Android signing secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          MISSING=()
+          if [[ -z "${ANDROID_KEYSTORE_BASE64}" ]]; then MISSING+=("ANDROID_KEYSTORE_BASE64"); fi
+          if [[ -z "${ANDROID_KEYSTORE_PASSWORD}" ]]; then MISSING+=("ANDROID_KEYSTORE_PASSWORD"); fi
+          if [[ -z "${ANDROID_KEY_ALIAS}" ]]; then MISSING+=("ANDROID_KEY_ALIAS"); fi
+          if [[ -z "${ANDROID_KEY_PASSWORD}" ]]; then MISSING+=("ANDROID_KEY_PASSWORD"); fi
+
+          if [[ ${#MISSING[@]} -eq 0 ]]; then
+            KEYSTORE_PATH="${RUNNER_TEMP}/release.keystore"
+            printf '%s' "${ANDROID_KEYSTORE_BASE64}" | tr -d '[:space:]' | base64 -d > "${KEYSTORE_PATH}"
+            echo "ANDROID_KEYSTORE_PATH=${KEYSTORE_PATH}" >> "${GITHUB_ENV}"
+            echo "ANDROID_SIGNED=true" >> "${GITHUB_ENV}"
+            echo "Android release signing configured."
+          elif [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
+            echo "::error::Tag release requires Android signing secrets. Missing: ${MISSING[*]}"
+            exit 1
+          elif [[ ${#MISSING[@]} -lt 4 ]]; then
+            echo "::error::Partial Android signing secrets configured. Missing: ${MISSING[*]}"
+            exit 1
+          else
+            echo "::warning::Android signing secrets are not set for workflow_dispatch; building unsigned release APK."
+            echo "ANDROID_SIGNED=false" >> "${GITHUB_ENV}"
+          fi
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 35 and NDK r28
+        run: |
+          { yes || true; } | sdkmanager --licenses > /dev/null
+          NDK_PKG="$(sdkmanager --list 2>/dev/null | grep -oE 'ndk;28\.[0-9]+\.[0-9]+' | sort -V | tail -n1)"
+          if [[ -z "${NDK_PKG}" ]]; then
+            echo "ERROR: No Android NDK r28 package found in sdkmanager" >&2
+            exit 1
+          fi
+          echo "Installing ${NDK_PKG}"
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "${NDK_PKG}"
+          NDK_VER="${NDK_PKG#ndk;}"
+          echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VER}" >> "${GITHUB_ENV}"
+          echo "ANDROID_NDK_ROOT=${ANDROID_HOME}/ndk/${NDK_VER}" >> "${GITHUB_ENV}"
+
+      - name: Install Rust toolchain for Android arm64
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Cache Cargo dependencies and build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: android-arm64
+
+      - name: Build native Android library (arm64-v8a, API 35)
+        run: cargo ndk -t arm64-v8a -p 35 -o android/app/src/main/jniLibs build --release -p swirl-android
+
+      - name: Verify 16 KB ELF LOAD segment alignment (readelf -l)
+        run: |
+          SO="android/app/src/main/jniLibs/arm64-v8a/libswirl_android.so"
+          test -f "${SO}"
+          readelf -lW "${SO}" | python3 -c '
+          import sys
+          text = sys.stdin.read()
+          print(text)
+          aligns = []
+          for line in text.splitlines():
+              parts = line.split()
+              if parts and parts[0] == "LOAD":
+                  aligns.append(int(parts[-1], 16))
+          if not aligns:
+              raise SystemExit("ERROR: no LOAD segments found in libswirl_android.so")
+          bad = [hex(a) for a in aligns if a < 0x4000 or a % 0x4000 != 0]
+          if bad:
+              raise SystemExit(f"ERROR: LOAD segments not 16 KB (0x4000) aligned: {bad}")
+          print("16 KB alignment OK:", [hex(a) for a in aligns])
+          '
+
+      - name: Build Android release APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: gradle -p android assembleRelease
+
+      - name: Package Android release APK
+        run: |
+          mkdir -p dist
+          if [[ "${ANDROID_SIGNED}" == "true" ]]; then
+            APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
+          else
+            APK_SRC="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          fi
+          test -f "${APK_SRC}"
+          cp "${APK_SRC}" "dist/swirl-wallpaper-${RELEASE_TAG}-android15-arm64.apk"
+
+      - name: Remove decoded keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/release.keystore"
+
+      - name: Upload Android release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release
+          path: dist/swirl-wallpaper-${{ needs.prepare.outputs.tag }}-android15-arm64.apk
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [prepare, build-linux, build-windows, build-android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd dist
+          LINUX_ASSET="swirl-wallpaper-${RELEASE_TAG}-linux-x86_64.tar.gz"
+          WINDOWS_ASSET="swirl-wallpaper-${RELEASE_TAG}-windows-x86_64.exe"
+          ANDROID_ASSET="swirl-wallpaper-${RELEASE_TAG}-android15-arm64.apk"
+          test -f "${LINUX_ASSET}"
+          test -f "${WINDOWS_ASSET}"
+          test -f "${ANDROID_ASSET}"
+          sha256sum "${LINUX_ASSET}" "${WINDOWS_ASSET}" "${ANDROID_ASSET}" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish single GitHub Release with all platform assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: Swirl Wallpaper ${{ needs.prepare.outputs.tag }}
+          draft: ${{ github.event_name == 'workflow_dispatch' }}
+          generate_release_notes: true
+          files: |
+            dist/swirl-wallpaper-${{ needs.prepare.outputs.tag }}-linux-x86_64.tar.gz
+            dist/swirl-wallpaper-${{ needs.prepare.outputs.tag }}-windows-x86_64.exe
+            dist/swirl-wallpaper-${{ needs.prepare.outputs.tag }}-android15-arm64.apk
+            dist/SHA256SUMS.txt
