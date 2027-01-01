@@ -22,18 +22,31 @@ fn sanitize_lock_name(lock_name: &str) -> Result<String, String> {
 #[cfg(unix)]
 mod imp {
     use super::sanitize_lock_name;
+    use std::ffi::OsStr;
     use std::fs::{File, OpenOptions};
     use std::io;
+    use std::os::unix::fs::OpenOptionsExt;
     use std::os::unix::io::AsRawFd;
     use std::path::PathBuf;
 
-    pub fn lock_file_path(lock_name: &str) -> Result<PathBuf, String> {
+    pub fn lock_file_path_for(
+        lock_name: &str,
+        xdg_runtime_dir: Option<&OsStr>,
+        uid: u32,
+    ) -> Result<PathBuf, String> {
         let sanitized = sanitize_lock_name(lock_name)?;
-        let dir = std::env::var_os("XDG_RUNTIME_DIR")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/tmp"));
-        Ok(dir.join(format!("{sanitized}.lock")))
+        if let Some(dir) = xdg_runtime_dir.filter(|v| !v.is_empty()) {
+            Ok(PathBuf::from(dir).join(format!("{sanitized}.lock")))
+        } else {
+            Ok(PathBuf::from("/tmp").join(format!("{sanitized}-{uid}.lock")))
+        }
+    }
+
+    pub fn lock_file_path(lock_name: &str) -> Result<PathBuf, String> {
+        let xdg = std::env::var_os("XDG_RUNTIME_DIR");
+        // SAFETY: `geteuid` has no preconditions and always succeeds.
+        let uid = unsafe { libc::geteuid() };
+        lock_file_path_for(lock_name, xdg.as_deref(), uid)
     }
 
     pub struct SingleInstanceGuard {
@@ -48,6 +61,8 @@ mod imp {
                 .read(true)
                 .write(true)
                 .truncate(false)
+                .mode(0o600)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
                 .open(&path)
                 .map_err(|e| format!("failed to open lock file `{}`: {e}", path.display()))?;
 
@@ -167,5 +182,42 @@ mod tests {
         if let Ok(path) = imp::lock_file_path(&lock_name) {
             let _ = std::fs::remove_file(path);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_unix_tmp_fallback_lock_path_includes_uid_and_permissions() {
+        use std::ffi::OsStr;
+        use std::os::unix::fs::PermissionsExt;
+        use std::path::PathBuf;
+
+        // SAFETY: `geteuid` has no preconditions and always succeeds.
+        let uid = unsafe { libc::geteuid() };
+        let unset = imp::lock_file_path_for("swirl-uid-test", None, uid)
+            .expect("unset XDG_RUNTIME_DIR should succeed");
+        assert_eq!(unset, PathBuf::from(format!("/tmp/swirl-uid-test-{uid}.lock")));
+
+        let empty = imp::lock_file_path_for("swirl-uid-test", Some(OsStr::new("")), uid)
+            .expect("empty XDG_RUNTIME_DIR should succeed");
+        assert_eq!(empty, PathBuf::from(format!("/tmp/swirl-uid-test-{uid}.lock")));
+
+        let xdg = imp::lock_file_path_for(
+            "swirl-uid-test",
+            Some(OsStr::new("/run/user/1234")),
+            1234,
+        )
+        .expect("explicit XDG_RUNTIME_DIR should succeed");
+        assert_eq!(xdg, PathBuf::from("/run/user/1234/swirl-uid-test.lock"));
+
+        let seq = TEST_LOCK_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let lock_name = format!("swirl-desktop-ui-perms-{}-{seq}", std::process::id());
+        let path = imp::lock_file_path(&lock_name).expect("lock path");
+        let guard = SingleInstanceGuard::acquire(&lock_name)
+            .expect("acquire should not error")
+            .expect("acquire should succeed");
+        let mode = std::fs::metadata(&path).expect("metadata").permissions().mode();
+        assert_eq!(mode & 0o077, 0, "lock file must not be group/world accessible: {mode:o}");
+        drop(guard);
+        let _ = std::fs::remove_file(path);
     }
 }

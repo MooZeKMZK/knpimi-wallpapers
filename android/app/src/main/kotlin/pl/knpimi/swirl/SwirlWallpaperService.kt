@@ -1,9 +1,11 @@
 package pl.knpimi.swirl
 
+import android.app.WallpaperManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
@@ -117,6 +119,26 @@ class SwirlWallpaperService : WallpaperService() {
                 configStore.reloadFromDisk()
             }
             renderer.setOccluded(!visible)
+        }
+
+        override fun onCommand(
+            action: String?,
+            x: Int,
+            y: Int,
+            z: Int,
+            extras: Bundle?,
+            resultRequested: Boolean,
+        ): Bundle? {
+            if (action == WallpaperManager.COMMAND_TAP &&
+                ::renderer.isInitialized &&
+                surfaceWidth > 0 &&
+                surfaceHeight > 0
+            ) {
+                val nx = (x.toFloat() / surfaceWidth.toFloat()).coerceIn(0f, 1f)
+                val ny = (y.toFloat() / surfaceHeight.toFloat()).coerceIn(0f, 1f)
+                renderer.onTouch(nx, ny)
+            }
+            return super.onCommand(action, x, y, z, extras, resultRequested)
         }
 
         override fun onTouchEvent(event: MotionEvent) {

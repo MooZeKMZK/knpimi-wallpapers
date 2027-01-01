@@ -24,6 +24,7 @@ class SwirlEglRenderer(
     private var pendingWidth = 0
     private var pendingHeight = 0
     private var pendingResize = false
+    private var attachSeq = 0L
     private var detachRequestSeq = 0L
     private var detachCompletedSeq = 0L
 
@@ -31,6 +32,7 @@ class SwirlEglRenderer(
     private var pendingConfigToml: String? = null
 
     private var occluded = false
+    private var lastTargetFps = -1
     private var hasPendingTouch = false
     private var pendingTouchX = 0.5f
     private var pendingTouchY = 0.5f
@@ -66,6 +68,7 @@ class SwirlEglRenderer(
                 pendingHeight = height.coerceAtLeast(0)
                 pendingResize = true
             }
+            attachSeq += 1
             cond.signalAll()
         }
     }
@@ -121,7 +124,9 @@ class SwirlEglRenderer(
             pendingTouchX = nx.coerceIn(0f, 1f)
             pendingTouchY = ny.coerceIn(0f, 1f)
             hasPendingTouch = true
-            cond.signalAll()
+            if (lastTargetFps < 30) {
+                cond.signalAll()
+            }
         }
     }
 
@@ -155,35 +160,51 @@ class SwirlEglRenderer(
         var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
         var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
         var attachedSurface: Surface? = null
-        var failedSurface: Surface? = null
+        var retrySurface: Surface? = null
+        var setupAttempts = 0
+        var nextRetryNanos = 0L
+        var seenAttachSeq = 0L
+        var wasOccluded = false
         var nativeHandle = 0L
         var lastFrameRateFps = -1
-        var lastTargetFps = -1
         var lastFrameNanos = 0L
+        var touchWokeThisIdle = false
+
+        fun updateLastTargetFps(fps: Int) {
+            lock.withLock {
+                lastTargetFps = fps
+            }
+        }
+
+        fun resetRetryState() {
+            retrySurface = null
+            setupAttempts = 0
+            nextRetryNanos = 0L
+        }
 
         fun teardownSurface() {
             if (nativeHandle != 0L) {
-                if (eglDisplay !== EGL14.EGL_NO_DISPLAY &&
-                    eglContext !== EGL14.EGL_NO_CONTEXT &&
-                    eglSurface !== EGL14.EGL_NO_SURFACE
+                if (eglDisplay != EGL14.EGL_NO_DISPLAY &&
+                    eglContext != EGL14.EGL_NO_CONTEXT &&
+                    eglSurface != EGL14.EGL_NO_SURFACE
                 ) {
                     EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)
                 }
                 NativeBridge.nativeDestroy(nativeHandle)
                 nativeHandle = 0L
             }
-            if (eglDisplay !== EGL14.EGL_NO_DISPLAY) {
+            if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
                 EGL14.eglMakeCurrent(
                     eglDisplay,
                     EGL14.EGL_NO_SURFACE,
                     EGL14.EGL_NO_SURFACE,
                     EGL14.EGL_NO_CONTEXT,
                 )
-                if (eglSurface !== EGL14.EGL_NO_SURFACE) {
+                if (eglSurface != EGL14.EGL_NO_SURFACE) {
                     EGL14.eglDestroySurface(eglDisplay, eglSurface)
                     eglSurface = EGL14.EGL_NO_SURFACE
                 }
-                if (eglContext !== EGL14.EGL_NO_CONTEXT) {
+                if (eglContext != EGL14.EGL_NO_CONTEXT) {
                     EGL14.eglDestroyContext(eglDisplay, eglContext)
                     eglContext = EGL14.EGL_NO_CONTEXT
                 }
@@ -192,8 +213,9 @@ class SwirlEglRenderer(
             }
             attachedSurface = null
             lastFrameRateFps = -1
-            lastTargetFps = -1
             lastFrameNanos = 0L
+            touchWokeThisIdle = false
+            updateLastTargetFps(-1)
         }
 
         fun setupSurface(
@@ -208,7 +230,7 @@ class SwirlEglRenderer(
             }
 
             val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
-            if (display === EGL14.EGL_NO_DISPLAY) {
+            if (display == EGL14.EGL_NO_DISPLAY) {
                 return false
             }
             val version = IntArray(2)
@@ -244,7 +266,7 @@ class SwirlEglRenderer(
                 EGL14.EGL_NONE,
             )
             val context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, contextAttribs, 0)
-            if (context === EGL14.EGL_NO_CONTEXT) {
+            if (context == EGL14.EGL_NO_CONTEXT) {
                 teardownSurface()
                 return false
             }
@@ -256,7 +278,7 @@ class SwirlEglRenderer(
             } catch (_: IllegalArgumentException) {
                 EGL14.EGL_NO_SURFACE
             }
-            if (windowSurface === EGL14.EGL_NO_SURFACE) {
+            if (windowSurface == EGL14.EGL_NO_SURFACE) {
                 teardownSurface()
                 return false
             }
@@ -287,6 +309,7 @@ class SwirlEglRenderer(
                 var targetWidth: Int
                 var targetHeight: Int
                 var resizeNeeded: Boolean
+                var currentAttachSeq: Long
                 var detachSeq: Long
                 var configUpdate: String?
                 var configForCreate: String
@@ -302,6 +325,7 @@ class SwirlEglRenderer(
                     targetHeight = pendingHeight
                     resizeNeeded = pendingResize
                     pendingResize = false
+                    currentAttachSeq = attachSeq
                     detachSeq = detachRequestSeq
                     configUpdate = pendingConfigToml
                     pendingConfigToml = null
@@ -317,16 +341,25 @@ class SwirlEglRenderer(
                     break
                 }
 
+                val visibilityRestored = wasOccluded && !isOccluded
+                wasOccluded = isOccluded
+                val newAttach = currentAttachSeq != seenAttachSeq
+                if (newAttach) {
+                    seenAttachSeq = currentAttachSeq
+                }
+
+                if (newAttach || resizeNeeded || visibilityRestored || configUpdate != null) {
+                    resetRetryState()
+                }
                 if (configUpdate != null) {
-                    // Allow retrying surface creation after a config change.
-                    failedSurface = null
+                    touchWokeThisIdle = false
                 }
 
                 if (targetSurface !== attachedSurface || detachSeq > detachCompletedSeq) {
                     teardownSurface()
                     val candidateSurface = targetSurface
                     if (candidateSurface == null) {
-                        failedSurface = null
+                        resetRetryState()
                     }
                     lock.withLock {
                         if (detachSeq > detachCompletedSeq) {
@@ -334,8 +367,11 @@ class SwirlEglRenderer(
                             cond.signalAll()
                         }
                     }
+                    val retryWindowOpen = candidateSurface !== retrySurface ||
+                        (setupAttempts < MAX_SETUP_ATTEMPTS &&
+                            (nextRetryNanos == 0L || System.nanoTime() >= nextRetryNanos))
                     if (candidateSurface != null &&
-                        candidateSurface !== failedSurface &&
+                        retryWindowOpen &&
                         targetWidth > 0 &&
                         targetHeight > 0
                     ) {
@@ -347,7 +383,16 @@ class SwirlEglRenderer(
                             isOccluded = isOccluded,
                         )
                         if (!ok) {
-                            failedSurface = candidateSurface
+                            retrySurface = candidateSurface
+                            setupAttempts += 1
+                            nextRetryNanos = if (setupAttempts < MAX_SETUP_ATTEMPTS) {
+                                System.nanoTime() + RETRY_BACKOFF_NANOS
+                            } else {
+                                0L
+                            }
+                        } else {
+                            retrySurface = candidateSurface
+                            nextRetryNanos = 0L
                         }
                         resizeNeeded = false
                         configUpdate = null
@@ -355,7 +400,13 @@ class SwirlEglRenderer(
                 } else if (attachedSurface != null && attachedSurface?.isValid == false) {
                     val invalidSurface = attachedSurface
                     teardownSurface()
-                    failedSurface = invalidSurface
+                    retrySurface = invalidSurface
+                    setupAttempts += 1
+                    nextRetryNanos = if (setupAttempts < MAX_SETUP_ATTEMPTS) {
+                        System.nanoTime() + RETRY_BACKOFF_NANOS
+                    } else {
+                        0L
+                    }
                 }
 
                 if (nativeHandle != 0L) {
@@ -378,11 +429,22 @@ class SwirlEglRenderer(
                     attachedSurface?.isValid == true
 
                 if (!canRender) {
-                    lastTargetFps = 0
+                    updateLastTargetFps(0)
                     lastFrameNanos = 0L
                     lock.withLock {
-                        val surfaceSettled = pendingSurface === attachedSurface ||
-                            (pendingSurface != null && pendingSurface === failedSurface) ||
+                        val pendingRetryWait = !occluded &&
+                            pendingSurface != null &&
+                            nativeHandle == 0L &&
+                            pendingWidth > 0 &&
+                            pendingHeight > 0 &&
+                            pendingSurface === retrySurface &&
+                            setupAttempts < MAX_SETUP_ATTEMPTS &&
+                            nextRetryNanos > 0L
+                        val surfaceSettled = occluded ||
+                            pendingSurface === attachedSurface ||
+                            (pendingSurface != null &&
+                                pendingSurface === retrySurface &&
+                                setupAttempts >= MAX_SETUP_ATTEMPTS) ||
                             pendingWidth <= 0 ||
                             pendingHeight <= 0
                         val renderBlocked = occluded ||
@@ -392,16 +454,26 @@ class SwirlEglRenderer(
                             attachedSurface?.isValid != true
                         if (!shutdown &&
                             detachRequestSeq == detachCompletedSeq &&
-                            surfaceSettled &&
+                            attachSeq == seenAttachSeq &&
                             !pendingResize &&
                             pendingConfigToml == null &&
-                            !hasPendingTouch &&
-                            renderBlocked
+                            !hasPendingTouch
                         ) {
-                            try {
-                                cond.await()
-                            } catch (_: InterruptedException) {
-                                // Re-check flags on next loop iteration.
+                            if (pendingRetryWait && !occluded) {
+                                val remaining = nextRetryNanos - System.nanoTime()
+                                if (remaining > 0L) {
+                                    try {
+                                        cond.awaitNanos(remaining)
+                                    } catch (_: InterruptedException) {
+                                        // Re-check flags on next loop iteration.
+                                    }
+                                }
+                            } else if (surfaceSettled && renderBlocked) {
+                                try {
+                                    cond.await()
+                                } catch (_: InterruptedException) {
+                                    // Re-check flags on next loop iteration.
+                                }
                             }
                         }
                     }
@@ -423,7 +495,10 @@ class SwirlEglRenderer(
                 }
 
                 val targetFps = NativeBridge.nativeStepAndRender(nativeHandle, dtSec, onBattery)
-                lastTargetFps = targetFps
+                updateLastTargetFps(targetFps)
+                if (targetFps >= 30) {
+                    touchWokeThisIdle = false
+                }
 
                 if (targetFps <= 0) {
                     lastFrameNanos = 0L
@@ -450,13 +525,20 @@ class SwirlEglRenderer(
                 val swapped = EGL14.eglSwapBuffers(eglDisplay, eglSurface)
                 if (!swapped) {
                     val err = EGL14.eglGetError()
-                    if (err == EGL14.EGL_BAD_SURFACE || err == EGL14.EGL_CONTEXT_LOST) {
-                        val brokenSurface = attachedSurface
-                        teardownSurface()
-                        failedSurface = brokenSurface
-                        continue
+                    val brokenSurface = attachedSurface
+                    teardownSurface()
+                    retrySurface = brokenSurface
+                    setupAttempts += 1
+                    nextRetryNanos = if (err == EGL14.EGL_CONTEXT_LOST && setupAttempts == 1) {
+                        0L
+                    } else if (setupAttempts < MAX_SETUP_ATTEMPTS) {
+                        System.nanoTime() + RETRY_BACKOFF_NANOS
+                    } else {
+                        0L
                     }
+                    continue
                 }
+                resetRetryState()
 
                 val currentSurface = attachedSurface
                 if (currentSurface != null && currentSurface.isValid && targetFps != lastFrameRateFps) {
@@ -475,23 +557,31 @@ class SwirlEglRenderer(
                 }
 
                 val intervalNanos = 1_000_000_000L / targetFps.toLong()
-                val spentNanos = System.nanoTime() - frameStartNanos
-                val remainingNanos = intervalNanos - spentNanos
-                if (remainingNanos > 0L) {
-                    lock.withLock {
-                        if (!shutdown &&
-                            detachRequestSeq == detachCompletedSeq &&
-                            pendingSurface === attachedSurface &&
-                            !pendingResize &&
-                            pendingConfigToml == null &&
-                            !hasPendingTouch &&
-                            !occluded
-                        ) {
-                            try {
-                                cond.awaitNanos(remainingNanos)
-                            } catch (_: InterruptedException) {
-                                // Wake early and re-check state.
+                val activeWakeIntervalNanos = 1_000_000_000L / (if (onBattery) 30L else 60L)
+                var deadlineNanos = frameStartNanos + intervalNanos
+                lock.withLock {
+                    while (!shutdown &&
+                        detachRequestSeq == detachCompletedSeq &&
+                        pendingSurface === attachedSurface &&
+                        !pendingResize &&
+                        pendingConfigToml == null &&
+                        !occluded
+                    ) {
+                        if (targetFps < 30 && hasPendingTouch && !touchWokeThisIdle) {
+                            touchWokeThisIdle = true
+                            val activeDeadline = frameStartNanos + activeWakeIntervalNanos
+                            if (activeDeadline < deadlineNanos) {
+                                deadlineNanos = activeDeadline
                             }
+                        }
+                        val remainingNanos = deadlineNanos - System.nanoTime()
+                        if (remainingNanos <= 0L) {
+                            break
+                        }
+                        try {
+                            cond.awaitNanos(remainingNanos)
+                        } catch (_: InterruptedException) {
+                            // Re-check deadline and state flags before continuing.
                         }
                     }
                 }
@@ -510,5 +600,7 @@ class SwirlEglRenderer(
 
     companion object {
         private const val TEARDOWN_TIMEOUT_NANOS = 2_000_000_000L
+        private const val MAX_SETUP_ATTEMPTS = 5
+        private const val RETRY_BACKOFF_NANOS = 250_000_000L
     }
 }

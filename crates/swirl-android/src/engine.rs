@@ -116,32 +116,6 @@ impl SwirlEngine {
     }
 }
 
-/// Safely destroys a boxed `SwirlEngine` handle; `handle == 0` is a no-op.
-///
-/// # Safety
-/// `handle` must be `0` or a live pointer previously returned by `Box::into_raw` for `SwirlEngine`
-/// that has not yet been destroyed.
-pub unsafe fn destroy_handle(handle: i64) {
-    if handle == 0 {
-        return;
-    }
-    let ptr = handle as usize as *mut SwirlEngine;
-    drop(Box::from_raw(ptr));
-}
-
-/// Safely borrows a boxed `SwirlEngine` handle mutably; `handle == 0` returns `None`.
-///
-/// # Safety
-/// `handle` must be `0` or a live, uniquely accessed pointer previously returned by
-/// `Box::into_raw` for `SwirlEngine`.
-pub unsafe fn with_engine_mut<R>(handle: i64, f: impl FnOnce(&mut SwirlEngine) -> R) -> Option<R> {
-    if handle == 0 {
-        return None;
-    }
-    let ptr = handle as usize as *mut SwirlEngine;
-    Some(f(&mut *ptr))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -228,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn test_engine_zero_size_and_null_handle_safety() {
+    fn test_engine_zero_size() {
         let mut engine = SwirlEngine::new_headless("").expect("default config");
         engine.resize(0, 0);
         let zero = engine.step_logic(0.016, PowerSource::Ac);
@@ -240,11 +214,109 @@ mod tests {
 
         engine.resize(0, 2400);
         assert!(!engine.step_logic(0.016, PowerSource::Ac).should_render);
+    }
 
-        unsafe {
-            destroy_handle(0);
-            let res = with_engine_mut(0, |e| e.resize(100, 100));
-            assert!(res.is_none());
+    #[test]
+    fn test_android_config_store_toml_parity() {
+        let format_android_toml = |preset: &str,
+                                   brand: &str,
+                                   lang: &str,
+                                   layout: &str,
+                                   position: &str,
+                                   scale: &str,
+                                   opacity: &str,
+                                   pixelated: bool,
+                                   pixel_size: u32,
+                                   max_dim: u32,
+                                   orb_enabled: bool,
+                                   speed: &str,
+                                   fps_mode: &str| {
+            format!(
+                concat!(
+                    "palette_preset = \"{preset}\"\n",
+                    "color_from = \"#9f64a6\"\n",
+                    "color_to = \"#2e64ae\"\n",
+                    "logo_brand = \"{brand}\"\n",
+                    "logo_language = \"{lang}\"\n",
+                    "logo_layout = \"{layout}\"\n",
+                    "logo_position = \"{position}\"\n",
+                    "logo_scale = {scale}\n",
+                    "logo_opacity = {opacity}\n",
+                    "logo_pixelated = {pixelated}\n",
+                    "pixel_size = {pixel_size}\n",
+                    "max_dim = {max_dim}\n",
+                    "orb_enabled = {orb_enabled}\n",
+                    "speed = {speed}\n",
+                    "fps_mode = \"{fps_mode}\"\n",
+                ),
+                preset = preset,
+                brand = brand,
+                lang = lang,
+                layout = layout,
+                position = position,
+                scale = scale,
+                opacity = opacity,
+                pixelated = pixelated,
+                pixel_size = pixel_size,
+                max_dim = max_dim,
+                orb_enabled = orb_enabled,
+                speed = speed,
+                fps_mode = fps_mode,
+            )
+        };
+
+        let mut engine = SwirlEngine::new_headless("").expect("default config should succeed");
+
+        let presets = ["knpimi", "webdev", "data_ai", "cybersec", "oled_dark", "custom"];
+        let brands = ["auto", "knpimi", "webdev", "data_ai", "cybersec", "none"];
+        let langs = ["pl", "en"];
+        let layouts = ["auto", "horizontal", "sygnet"];
+        let positions = ["center", "bottom_right", "bottom_left", "top_right", "top_left"];
+        let fps_modes = ["auto", "15", "30", "60"];
+        let bounds = [
+            ("0.15", "0.1", false, 1, 160, false, "0.25"),
+            ("0.75", "1.0", true, 12, 1080, true, "2.0"),
+        ];
+
+        let max_len = [
+            presets.len(),
+            brands.len(),
+            langs.len(),
+            layouts.len(),
+            positions.len(),
+            fps_modes.len(),
+        ]
+        .into_iter()
+        .max()
+        .unwrap();
+
+        for i in 0..max_len {
+            let (scale, opacity, pixelated, pixel_size, max_dim, orb_enabled, speed) =
+                bounds[i % bounds.len()];
+            let toml = format_android_toml(
+                presets[i % presets.len()],
+                brands[i % brands.len()],
+                langs[i % langs.len()],
+                layouts[i % layouts.len()],
+                positions[i % positions.len()],
+                scale,
+                opacity,
+                pixelated,
+                pixel_size,
+                max_dim,
+                orb_enabled,
+                speed,
+                fps_modes[i % fps_modes.len()],
+            );
+            let (_cfg, warnings) = CoreConfig::from_toml_str(&toml)
+                .unwrap_or_else(|e| panic!("CoreConfig failed to parse Android TOML:\n{toml}\n{e}"));
+            assert!(
+                warnings.is_empty(),
+                "unexpected clamp warnings for Android TOML:\n{toml}\nwarnings={warnings:?}"
+            );
+            engine
+                .update_config(&toml)
+                .unwrap_or_else(|e| panic!("SwirlEngine::update_config failed:\n{toml}\n{e}"));
         }
     }
 }

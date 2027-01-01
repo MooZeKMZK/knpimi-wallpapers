@@ -216,7 +216,13 @@ impl TrayService {
                     );
                     return;
                 };
-                match apply_tray_action(config_action, &path, &self.config) {
+                let base = if let Some(ref cfg_path) = self.config_path {
+                    let (loaded, _warnings) = LinuxConfig::load_or_default(cfg_path);
+                    loaded
+                } else {
+                    self.config.clone()
+                };
+                match apply_tray_action(config_action, &path, &base) {
                     Ok(Some(updated)) => {
                         self.config = updated;
                         self.pipe.notify_reload();
@@ -468,6 +474,37 @@ mod tests {
             .collect();
         assert_eq!(entries.len(), 1, "no stray temp files allowed: {entries:?}");
         assert_eq!(entries[0], "config.toml");
+    }
+
+    #[test]
+    fn test_tray_handle_action_preserves_external_disk_edits() {
+        let dir = TempDir::new().expect("tempdir");
+        let cfg_path = dir.path().join("config.toml");
+
+        let initial = LinuxConfig::default();
+        initial.save_atomic(&cfg_path).expect("save initial config");
+
+        let pipe = Arc::new(EventPipe::new().expect("event pipe"));
+        let mut tray = TrayService {
+            config_path: Some(cfg_path.clone()),
+            config: initial.clone(),
+            icon: Vec::new(),
+            pipe: Arc::clone(&pipe),
+        };
+
+        // Simulate an external edit written by `swirl-wallpaper settings` or `swirl-wallpaper set`.
+        let mut external = initial;
+        external.core.logo_language = LogoLanguage::En;
+        external.save_atomic(&cfg_path).expect("save external edit");
+
+        tray.handle_action(TrayAction::SetPreset(PalettePreset::Cybersec));
+
+        let (loaded, warns) = LinuxConfig::load_or_default(&cfg_path);
+        assert!(warns.is_empty(), "unexpected warnings: {warns:?}");
+        assert_eq!(loaded.core.logo_language, LogoLanguage::En);
+        assert_eq!(loaded.core.palette_preset, PalettePreset::Cybersec);
+        assert_eq!(tray.config, loaded);
+        assert!(pipe.drain().reload);
     }
 
     #[test]
