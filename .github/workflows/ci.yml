@@ -97,7 +97,7 @@ jobs:
       - name: Install Android SDK 35 and NDK r28
         run: |
           { yes || true; } | sdkmanager --licenses > /dev/null
-          NDK_PKG="$(sdkmanager --list 2>/dev/null | grep -oE 'ndk;28\.[0-9]+\.[0-9]+' | sort -V | tail -n1)"
+          NDK_PKG="$(sdkmanager --list 2>/dev/null | awk '{print $1}' | grep -E '^ndk;28\.[0-9]+\.[0-9]+$' | sort -uV | tail -n1)"
           if [[ -z "${NDK_PKG}" ]]; then
             echo "ERROR: No Android NDK r28 package found in sdkmanager" >&2
             exit 1
