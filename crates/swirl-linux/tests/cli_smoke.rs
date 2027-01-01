@@ -5,10 +5,13 @@ use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 use swirl_core::config::{
-    CoreConfig, FpsMode, LogoBrandSetting, LogoLanguage, LogoLayout, LogoPosition, PalettePreset,
+    BackgroundShape, CoreConfig, FpsMode, LogoBrandSetting, LogoLanguage, LogoLayout,
+    LogoPosition, PalettePreset,
 };
 use swirl_linux::config::{BackendChoice, LinuxConfig};
-use swirl_linux::pid::{reload_running_daemon, send_sighup_if_matching, PidFile, ReloadStatus};
+use swirl_linux::pid::{
+    reload_running_daemon, send_sighup_if_matching, DaemonLock, PidFile, ReloadStatus,
+};
 use tempfile::TempDir;
 
 fn bin() -> &'static str {
@@ -37,6 +40,8 @@ fn test_cli_render_frame_generates_png_and_jpg() {
             "640x360",
             "--preset",
             "cybersec",
+            "--shape",
+            "spiral",
             "--lang",
             "en",
             "--time",
@@ -144,6 +149,7 @@ fn test_cli_help_lists_all_flags() {
         "--backend",
         "--fps",
         "--preset",
+        "--shape",
         "--brand",
         "--lang",
         "--layout",
@@ -237,6 +243,8 @@ fn test_cli_set_creates_new_config_and_show_prints_it() {
             cfg_path.to_str().expect("utf8"),
             "--preset",
             "custom",
+            "--shape",
+            "aurora",
             "--color-from",
             "#112233",
             "--color-to",
@@ -290,6 +298,7 @@ fn test_cli_set_creates_new_config_and_show_prints_it() {
     let (saved, warns) = LinuxConfig::from_toml_str(&saved_raw).expect("parse saved config");
     assert!(warns.is_empty(), "unexpected warnings: {warns:?}");
     assert_eq!(saved.core.palette_preset, PalettePreset::Custom);
+    assert_eq!(saved.core.shape, BackgroundShape::Aurora);
     assert_eq!(saved.core.color_from, "#112233");
     assert_eq!(saved.core.color_to, "#445566");
     assert_eq!(saved.core.logo_brand, LogoBrandSetting::Cybersec);
@@ -477,6 +486,8 @@ fn test_cli_set_reset_restores_defaults_before_applying_flags() {
             cfg_path.to_str().expect("utf8"),
             "--preset",
             "cybersec",
+            "--shape",
+            "spiral",
             "--lang",
             "en",
             "--layout",
@@ -948,4 +959,82 @@ fn test_install_sh_supports_extracted_release_tarball_layout() {
     assert!(prefix.join("bin").join("swirl-wallpaper").exists());
     assert!(sysd_dir.join("swirl-wallpaper.service").exists());
     assert!(cfg_dir.join("config.toml").exists());
+}
+
+#[test]
+fn test_cli_daemon_refuses_second_instance_and_preserves_pid_file() {
+    let dir = TempDir::new().expect("tempdir");
+    let pid_path = dir.path().join("swirl-wallpaper.pid");
+
+    let mut lock = DaemonLock::acquire(pid_path.clone()).expect("acquire active daemon lock");
+    let active_pid = lock.write_pid().expect("write active daemon pid");
+
+    let out = Command::new(bin())
+        .env("XDG_RUNTIME_DIR", dir.path())
+        .env_remove("WAYLAND_DISPLAY")
+        .env_remove("DISPLAY")
+        .output()
+        .expect("run second swirl-wallpaper instance");
+
+    assert!(
+        !out.status.success(),
+        "second daemon instance must exit non-zero"
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("already running"),
+        "expected already-running error on stderr, got: {stderr}"
+    );
+    assert!(
+        stderr.contains(&active_pid.to_string()),
+        "expected active pid {active_pid} in stderr, got: {stderr}"
+    );
+    assert!(
+        pid_path.exists(),
+        "active daemon PID file must remain intact after second instance fails"
+    );
+    assert_eq!(
+        fs::read_to_string(&pid_path).expect("read pid").trim(),
+        active_pid.to_string()
+    );
+
+    // Non-daemon subcommands/modes (`set`, `show`, `--render-frame`) must NOT be blocked by the lock.
+    let cfg_path = dir.path().join("config.toml");
+    let set_out = Command::new(bin())
+        .env("XDG_RUNTIME_DIR", dir.path())
+        .args([
+            "set",
+            "--config",
+            cfg_path.to_str().expect("utf8"),
+            "--preset",
+            "webdev",
+            "--no-reload",
+        ])
+        .output()
+        .expect("run set while daemon lock held");
+    assert!(
+        set_out.status.success(),
+        "set must succeed while daemon lock is held: stderr={}",
+        String::from_utf8_lossy(&set_out.stderr)
+    );
+
+    let frame_path = dir.path().join("frame.png");
+    let render_out = Command::new(bin())
+        .env("XDG_RUNTIME_DIR", dir.path())
+        .args([
+            "--render-frame",
+            frame_path.to_str().expect("utf8"),
+            "--size",
+            "320x180",
+        ])
+        .output()
+        .expect("run --render-frame while daemon lock held");
+    assert!(
+        render_out.status.success() && frame_path.exists(),
+        "--render-frame must succeed while daemon lock is held: stderr={}",
+        String::from_utf8_lossy(&render_out.stderr)
+    );
+
+    drop(lock);
+    assert!(!pid_path.exists());
 }

@@ -1,8 +1,8 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 use swirl_core::config::{
-    parse_hex_color, CoreConfig, FpsMode, LogoBrandSetting, LogoLanguage, LogoLayout,
-    LogoPosition, PalettePreset,
+    parse_hex_color, BackgroundShape, CoreConfig, FpsMode, LogoBrandSetting, LogoLanguage,
+    LogoLayout, LogoPosition, PalettePreset,
 };
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -51,6 +51,30 @@ impl From<CliPreset> for PalettePreset {
             CliPreset::Cybersec => PalettePreset::Cybersec,
             CliPreset::OledDark => PalettePreset::OledDark,
             CliPreset::Custom => PalettePreset::Custom,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum CliShape {
+    #[value(alias = "conic")]
+    Swirl,
+    Spiral,
+    Warped,
+    Moire,
+    Metaballs,
+    Aurora,
+}
+
+impl From<CliShape> for BackgroundShape {
+    fn from(v: CliShape) -> Self {
+        match v {
+            CliShape::Swirl => BackgroundShape::Swirl,
+            CliShape::Spiral => BackgroundShape::Spiral,
+            CliShape::Warped => BackgroundShape::Warped,
+            CliShape::Moire => BackgroundShape::Moire,
+            CliShape::Metaballs => BackgroundShape::Metaballs,
+            CliShape::Aurora => BackgroundShape::Aurora,
         }
     }
 }
@@ -158,6 +182,10 @@ pub struct SetArgs {
     /// Color palette preset
     #[arg(long, value_enum)]
     pub preset: Option<CliPreset>,
+
+    /// Background procedural shape (swirl, spiral, warped, moire, metaballs, aurora)
+    #[arg(long, value_enum)]
+    pub shape: Option<CliShape>,
 
     /// Custom swirl highlight hex color (#rrggbb) when --preset custom
     #[arg(long)]
@@ -267,6 +295,10 @@ pub struct Cli {
     /// Color palette preset
     #[arg(long, value_enum)]
     pub preset: Option<CliPreset>,
+
+    /// Background procedural shape (swirl, spiral, warped, moire, metaballs, aurora)
+    #[arg(long, value_enum)]
+    pub shape: Option<CliShape>,
 
     /// Custom swirl highlight hex color (#rrggbb) when --preset custom
     #[arg(long)]
@@ -378,6 +410,9 @@ pub fn apply_set_args(config: &mut CoreConfig, args: &SetArgs) -> Result<(), Str
     if let Some(preset) = args.preset {
         config.palette_preset = preset.into();
     }
+    if let Some(shape) = args.shape {
+        config.shape = shape.into();
+    }
     if let Some(ref hex) = args.color_from {
         config.color_from = hex.clone();
     }
@@ -433,6 +468,9 @@ pub fn apply_run_overrides(config: &mut CoreConfig, cli: &Cli) -> Result<(), Str
     }
     if let Some(preset) = cli.preset {
         config.palette_preset = preset.into();
+    }
+    if let Some(shape) = cli.shape {
+        config.shape = shape.into();
     }
     if let Some(ref hex) = cli.color_from {
         parse_hex_color(hex, "color_from").map_err(|e| e.to_string())?;
@@ -502,6 +540,8 @@ mod tests {
             "set",
             "--preset",
             "cybersec",
+            "--shape",
+            "aurora",
             "--lang",
             "en",
             "--fps",
@@ -519,6 +559,7 @@ mod tests {
             other => panic!("expected Set command, got {other:?}"),
         }
         assert_eq!(cfg.palette_preset, PalettePreset::Cybersec);
+        assert_eq!(cfg.shape, BackgroundShape::Aurora);
         assert_eq!(cfg.logo_language, LogoLanguage::En);
         assert_eq!(cfg.fps_mode, FpsMode::Fps30);
         assert!(!cfg.orb_enabled);
@@ -526,6 +567,8 @@ mod tests {
         let preview_cli = Cli::try_parse_from([
             "swirl-wallpaper",
             "--preview",
+            "--shape",
+            "spiral",
             "--size",
             "450x960",
             "--no-tray",
@@ -534,5 +577,9 @@ mod tests {
         assert!(preview_cli.preview);
         assert!(preview_cli.no_tray);
         assert_eq!(parse_size(&preview_cli.size), Ok((450, 960)));
+        let mut preview_cfg = CoreConfig::default();
+        apply_run_overrides(&mut preview_cfg, &preview_cli)
+            .expect("apply_run_overrides should succeed");
+        assert_eq!(preview_cfg.shape, BackgroundShape::Spiral);
     }
 }

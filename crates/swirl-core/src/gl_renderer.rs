@@ -46,6 +46,7 @@ pub struct RenderParams {
     pub elapsed: f32,
     pub color_from: [f32; 3],
     pub color_to: [f32; 3],
+    pub shape: i32,
     pub pixel_size: f32,
     pub max_dim: f32,
     pub pointer: [f32; 2],
@@ -99,6 +100,7 @@ impl RenderParams {
             elapsed: wrapped_elapsed,
             color_from,
             color_to,
+            shape: config.shape.as_uniform(),
             pixel_size: config.pixel_size as f32,
             max_dim: config.max_dim as f32,
             pointer: pointer_xy,
@@ -117,6 +119,7 @@ struct Uniforms {
     time: Option<UniformLocation>,
     color_from: Option<UniformLocation>,
     color_to: Option<UniformLocation>,
+    shape: Option<UniformLocation>,
     pixel_size: Option<UniformLocation>,
     max_dim: Option<UniformLocation>,
     pointer: Option<UniformLocation>,
@@ -274,6 +277,7 @@ impl GlRenderer {
                 time: gl.get_uniform_location(program, "u_time"),
                 color_from: gl.get_uniform_location(program, "u_color_from"),
                 color_to: gl.get_uniform_location(program, "u_color_to"),
+                shape: gl.get_uniform_location(program, "u_shape"),
                 pixel_size: gl.get_uniform_location(program, "u_pixel_size"),
                 max_dim: gl.get_uniform_location(program, "u_max_dim"),
                 pointer: gl.get_uniform_location(program, "u_pointer"),
@@ -340,6 +344,8 @@ impl GlRenderer {
                 params.color_to[1],
                 params.color_to[2],
             );
+            self.gl
+                .uniform_1_i32(self.uniforms.shape.as_ref(), params.shape);
             self.gl
                 .uniform_1_f32(self.uniforms.pixel_size.as_ref(), params.pixel_size);
             self.gl

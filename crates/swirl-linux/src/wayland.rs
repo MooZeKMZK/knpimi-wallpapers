@@ -1,5 +1,5 @@
 use crate::config::LinuxConfig;
-use crate::pid::PidFile;
+use crate::pid::DaemonLock;
 use crate::power::{read_power_source, PowerSource};
 use crate::signals::SignalWatcher;
 use crate::tray::TrayHandle;
@@ -653,6 +653,17 @@ pub fn run_wayland(
     initial: LinuxConfig,
     no_tray: bool,
 ) -> Result<(), String> {
+    let mut daemon_lock = DaemonLock::acquire_default().map_err(|e| e.to_string())?;
+    run_wayland_with_lock(config_path, initial, no_tray, &mut daemon_lock)
+}
+
+/// Runs the native Wayland `wlr-layer-shell` background wallpaper using a pre-acquired single-instance lock.
+pub fn run_wayland_with_lock(
+    config_path: Option<PathBuf>,
+    initial: LinuxConfig,
+    no_tray: bool,
+    daemon_lock: &mut DaemonLock,
+) -> Result<(), String> {
     let conn = Connection::connect_to_env()
         .map_err(|e| format!("failed to connect to Wayland display: {e}"))?;
     let display = conn.display();
@@ -697,13 +708,9 @@ pub fn run_wayland(
         .map_err(|e| format!("Wayland configure roundtrip failed: {e}"))?;
 
     // Write daemon PID file only after Wayland init and SIGHUP signal handler are ready.
-    let _pid_file = match PidFile::create_default() {
-        Ok(guard) => Some(guard),
-        Err(err) => {
-            eprintln!("swirl-wallpaper: warning: failed to write PID file: {err}");
-            None
-        }
-    };
+    if let Err(err) = daemon_lock.write_pid() {
+        eprintln!("swirl-wallpaper: warning: failed to write PID file: {err}");
+    }
 
     let tray = if no_tray {
         None
@@ -834,7 +841,9 @@ pub fn run_wayland(
             if ret < 0 {
                 let err = std::io::Error::last_os_error();
                 drop(guard);
-                if err.raw_os_error() != Some(libc::EINTR) {
+                if err.raw_os_error() == Some(libc::EINTR) {
+                    signals.drain();
+                } else {
                     return Err(format!("poll() failed in Wayland loop: {err}"));
                 }
             } else {

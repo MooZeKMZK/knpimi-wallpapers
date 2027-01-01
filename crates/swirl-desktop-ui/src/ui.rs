@@ -2,9 +2,9 @@ use crate::draft::{PlatformExtra, SettingsDraft, SLIDER_DEBOUNCE};
 use eframe::egui::{self, CentralPanel, Color32, ComboBox, Grid, RichText, ScrollArea, Slider, TextEdit, ViewportBuilder};
 use std::time::Instant;
 use swirl_core::config::{
-    CoreConfig, FpsMode, LogoBrandSetting, LogoLanguage, LogoLayout, LogoPosition, PalettePreset,
-    MAX_LOGO_OPACITY, MAX_LOGO_SCALE, MAX_MAX_DIM, MAX_PIXEL_SIZE, MAX_SPEED, MIN_LOGO_OPACITY,
-    MIN_LOGO_SCALE, MIN_MAX_DIM, MIN_PIXEL_SIZE, MIN_SPEED,
+    BackgroundShape, CoreConfig, FpsMode, LogoBrandSetting, LogoLanguage, LogoLayout, LogoPosition,
+    PalettePreset, MAX_LOGO_OPACITY, MAX_LOGO_SCALE, MAX_MAX_DIM, MAX_PIXEL_SIZE, MAX_SPEED,
+    MIN_LOGO_OPACITY, MIN_LOGO_SCALE, MIN_MAX_DIM, MIN_PIXEL_SIZE, MIN_SPEED,
 };
 use swirl_core::icon::tray_icon_rgba32;
 
@@ -21,6 +21,15 @@ const PALETTE_PRESETS: &[(PalettePreset, &str)] = &[
     (PalettePreset::Cybersec, "CyberSec"),
     (PalettePreset::OledDark, "OLED Dark"),
     (PalettePreset::Custom, "Custom"),
+];
+
+const BACKGROUND_SHAPES: &[(BackgroundShape, &str)] = &[
+    (BackgroundShape::Swirl, "Swirl"),
+    (BackgroundShape::Spiral, "Spiral"),
+    (BackgroundShape::Warped, "Warped"),
+    (BackgroundShape::Moire, "Moire"),
+    (BackgroundShape::Metaballs, "Metaballs"),
+    (BackgroundShape::Aurora, "Aurora"),
 ];
 
 const LOGO_BRANDS: &[(LogoBrandSetting, &str)] = &[
@@ -131,7 +140,7 @@ where
     }
 
     fn render_palette_section(&mut self, ui: &mut egui::Ui, now: Instant) {
-        ui.heading("Palette");
+        ui.heading("Palette & Shape");
         ui.add_space(4.0);
         Grid::new("palette_grid")
             .num_columns(2)
@@ -141,6 +150,17 @@ where
                 let mut preset = self.draft.config().palette_preset;
                 if enum_combo(ui, "palette_preset", &mut preset, PALETTE_PRESETS) {
                     self.draft.set_palette_preset(preset);
+                }
+                ui.end_row();
+
+                ui.label("Shape");
+                if enum_combo(
+                    ui,
+                    "background_shape",
+                    &mut self.draft.config_mut().shape,
+                    BACKGROUND_SHAPES,
+                ) {
+                    self.draft.mark_immediate_change();
                 }
                 ui.end_row();
 

@@ -8,9 +8,10 @@ import org.junit.Test
 
 class ConfigStoreTest {
     @Test
-    fun roundTripAllFifteenKeys() {
+    fun roundTripAllSixteenKeys() {
         val original = SwirlConfig(
             palettePreset = PalettePreset.CUSTOM,
+            shape = BackgroundShape.AURORA,
             colorFrom = "#12ab34",
             colorTo = "#fedcba",
             logoBrand = LogoBrandSetting.CYBERSEC,
@@ -29,11 +30,12 @@ class ConfigStoreTest {
 
         val toml = original.toTomlString()
         val lines = toml.trimEnd().lines()
-        assertEquals(15, lines.size)
+        assertEquals(16, lines.size)
         val keys = lines.map { it.substringBefore('=').trim() }
         assertEquals(
             listOf(
                 "palette_preset",
+                "shape",
                 "color_from",
                 "color_to",
                 "logo_brand",
@@ -54,6 +56,17 @@ class ConfigStoreTest {
 
         val parsed = SwirlConfig.fromToml(toml)
         assertEquals(original, parsed)
+    }
+
+    @Test
+    fun parsesAllBackgroundShapesAndLegacyFallback() {
+        assertEquals(BackgroundShape.SWIRL, SwirlConfig.fromToml("shape = \"conic\"").shape)
+        for (shape in BackgroundShape.entries) {
+            val parsed = SwirlConfig.fromToml("shape = \"${shape.tomlValue}\"")
+            assertEquals(shape, parsed.shape)
+        }
+        assertEquals(BackgroundShape.SWIRL, SwirlConfig.fromToml("shape = \"unknown\"").shape)
+        assertEquals(BackgroundShape.SWIRL, SwirlConfig.fromToml("palette_preset = \"cybersec\"").shape)
     }
 
     @Test
@@ -112,6 +125,7 @@ class ConfigStoreTest {
     fun defaultConfigSerializesCleanly() {
         val defaults = SwirlConfig()
         val toml = defaults.toTomlString()
+        assertTrue(toml.contains("shape = \"swirl\"\n"))
         assertTrue(toml.contains("logo_scale = 0.38\n"))
         assertTrue(toml.contains("logo_opacity = 1.0\n"))
         assertTrue(toml.contains("speed = 1.0\n"))

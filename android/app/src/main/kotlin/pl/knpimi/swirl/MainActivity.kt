@@ -191,6 +191,20 @@ private fun SwirlSettingsScreen(configStore: ConfigStore) {
                 )
             }
 
+            SectionLabel("Background Shape")
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                BackgroundShape.entries.forEach { shape ->
+                    FilterChip(
+                        selected = config.shape == shape,
+                        onClick = { configStore.update(immediate = true) { it.copy(shape = shape) } },
+                        label = { Text(shape.label) },
+                    )
+                }
+            }
+
             HorizontalDivider()
 
             SectionLabel("Logo Brand")

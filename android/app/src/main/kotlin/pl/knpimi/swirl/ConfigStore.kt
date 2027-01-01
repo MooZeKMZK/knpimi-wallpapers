@@ -66,6 +66,29 @@ enum class PalettePreset(val tomlValue: String, val label: String) {
     }
 }
 
+enum class BackgroundShape(val tomlValue: String, val label: String) {
+    SWIRL("swirl", "Swirl"),
+    SPIRAL("spiral", "Spiral"),
+    WARPED("warped", "Warped"),
+    MOIRE("moire", "Moire"),
+    METABALLS("metaballs", "Metaballs"),
+    AURORA("aurora", "Aurora"),
+    ;
+
+    companion object {
+        fun fromToml(value: String): BackgroundShape? =
+            when (value.trim().lowercase(Locale.ROOT)) {
+                "swirl", "conic" -> SWIRL
+                "spiral" -> SPIRAL
+                "warped" -> WARPED
+                "moire" -> MOIRE
+                "metaballs" -> METABALLS
+                "aurora" -> AURORA
+                else -> null
+            }
+    }
+}
+
 enum class LogoBrandSetting(val tomlValue: String, val label: String) {
     AUTO("auto", "Auto"),
     KNPIMI("knpimi", "KNPiMI"),
@@ -163,6 +186,7 @@ enum class FpsMode(val tomlValue: String, val label: String) {
 
 data class SwirlConfig(
     val palettePreset: PalettePreset = PalettePreset.KNPIMI,
+    val shape: BackgroundShape = BackgroundShape.SWIRL,
     val colorFrom: String = SwirlDefaults.COLOR_FROM,
     val colorTo: String = SwirlDefaults.COLOR_TO,
     val logoBrand: LogoBrandSetting = LogoBrandSetting.AUTO,
@@ -208,6 +232,7 @@ data class SwirlConfig(
         val safe = clamped()
         return buildString {
             append("palette_preset = \"").append(safe.palettePreset.tomlValue).append("\"\n")
+            append("shape = \"").append(safe.shape.tomlValue).append("\"\n")
             append("color_from = \"").append(safe.colorFrom).append("\"\n")
             append("color_to = \"").append(safe.colorTo).append("\"\n")
             append("logo_brand = \"").append(safe.logoBrand.tomlValue).append("\"\n")
@@ -268,6 +293,10 @@ data class SwirlConfig(
                     "palette_preset" -> {
                         val parsed = unquoted?.let(PalettePreset::fromToml)
                         if (parsed != null) cfg.copy(palettePreset = parsed) else cfg
+                    }
+                    "shape" -> {
+                        val parsed = unquoted?.let(BackgroundShape::fromToml)
+                        if (parsed != null) cfg.copy(shape = parsed) else cfg
                     }
                     "color_from" -> {
                         if (unquoted != null && isValidHexColor(unquoted.trim())) {

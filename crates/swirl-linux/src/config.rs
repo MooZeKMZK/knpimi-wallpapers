@@ -86,7 +86,7 @@ impl LinuxConfig {
         Ok((cfg, warnings))
     }
 
-    /// Serializes this configuration into clean, deterministic TOML with all 15 shared keys
+    /// Serializes this configuration into clean, deterministic TOML with all 16 shared keys
     /// followed by top-level `backend = "..."`.
     pub fn to_toml_string(&self) -> String {
         format!(
@@ -218,9 +218,9 @@ impl LinuxConfig {
 mod tests {
     use super::*;
     use swirl_core::config::{
-        FpsMode, LogoBrandSetting, LogoLanguage, LogoLayout, LogoPosition, PalettePreset,
-        DEFAULT_LOGO_OPACITY, DEFAULT_LOGO_SCALE, DEFAULT_SPEED, MAX_MAX_DIM, MIN_LOGO_SCALE,
-        MIN_PIXEL_SIZE, MIN_SPEED, MAX_LOGO_OPACITY,
+        BackgroundShape, FpsMode, LogoBrandSetting, LogoLanguage, LogoLayout, LogoPosition,
+        PalettePreset, DEFAULT_LOGO_OPACITY, DEFAULT_LOGO_SCALE, DEFAULT_SPEED, MAX_LOGO_OPACITY,
+        MAX_MAX_DIM, MIN_LOGO_SCALE, MIN_PIXEL_SIZE, MIN_SPEED,
     };
     use tempfile::TempDir;
 
@@ -256,10 +256,11 @@ mod tests {
     }
 
     #[test]
-    fn test_to_toml_string_emits_exact_16_keys_and_round_trips() {
+    fn test_to_toml_string_emits_exact_17_keys_and_round_trips() {
         let def = LinuxConfig::default();
         let def_toml = def.to_toml_string();
-        assert_eq!(def_toml.lines().count(), 16, "expected 16 lines:\n{def_toml}");
+        assert_eq!(def_toml.lines().count(), 17, "expected 17 lines:\n{def_toml}");
+        assert!(def_toml.contains("shape = \"swirl\"\n"));
         assert!(def_toml.contains("logo_scale = 0.38\n"));
         assert!(def_toml.contains("logo_opacity = 1.0\n"));
         assert!(def_toml.contains("speed = 1.0\n"));
@@ -272,6 +273,7 @@ mod tests {
         let custom = LinuxConfig {
             core: CoreConfig {
                 palette_preset: PalettePreset::Custom,
+                shape: BackgroundShape::Aurora,
                 color_from: "#12ab34".to_string(),
                 color_to: "#fedcba".to_string(),
                 logo_brand: LogoBrandSetting::Cybersec,
@@ -292,9 +294,10 @@ mod tests {
         let custom_toml = custom.to_toml_string();
         assert_eq!(
             custom_toml.lines().count(),
-            16,
-            "expected 16 lines:\n{custom_toml}"
+            17,
+            "expected 17 lines:\n{custom_toml}"
         );
+        assert!(custom_toml.contains("shape = \"aurora\"\n"));
         let (parsed_custom, custom_warns) =
             LinuxConfig::from_toml_str(&custom_toml).expect("custom to_toml_string should parse");
         assert!(custom_warns.is_empty());

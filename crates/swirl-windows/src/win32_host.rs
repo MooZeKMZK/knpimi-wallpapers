@@ -663,6 +663,11 @@ pub fn run_wallpaper(
                         save_config(config_path.as_deref(), &config);
                         force_redraw = true;
                     }
+                    Ok(Some(TrayAction::SetShape(shape))) => {
+                        config.shape = shape;
+                        save_config(config_path.as_deref(), &config);
+                        force_redraw = true;
+                    }
                     Ok(Some(TrayAction::SetBrand(brand))) => {
                         config.logo_brand = brand;
                         save_config(config_path.as_deref(), &config);

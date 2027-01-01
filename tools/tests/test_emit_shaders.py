@@ -43,6 +43,8 @@ class TestEmitShaders(unittest.TestCase):
                 frag_src = frag.read_text(encoding="utf-8")
                 self.assertIn(header, vert_src)
                 self.assertIn(header, frag_src)
+                self.assertIn("uniform int u_shape;", frag_src)
+                self.assertIn("evalBackgroundInv(", frag_src)
                 if profile == "gl330":
                     self.assertNotIn("precision highp", vert_src)
                     self.assertNotIn("precision highp", frag_src)

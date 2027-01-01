@@ -1,7 +1,9 @@
 use crate::startup;
 use std::ffi::c_void;
 use std::mem::size_of;
-use swirl_core::config::{CoreConfig, FpsMode, LogoBrandSetting, LogoLanguage, PalettePreset};
+use swirl_core::config::{
+    BackgroundShape, CoreConfig, FpsMode, LogoBrandSetting, LogoLanguage, PalettePreset,
+};
 use swirl_core::icon::tray_icon_rgba32;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, TRUE, WPARAM};
@@ -24,6 +26,7 @@ const TRAY_ICON_ID: u32 = 1;
 
 const ID_SETTINGS: u32 = 1001;
 const ID_PRESET_BASE: u32 = 1100;
+const ID_SHAPE_BASE: u32 = 1150;
 const ID_BRAND_BASE: u32 = 1200;
 const ID_LANG_BASE: u32 = 1300;
 const ID_FPS_BASE: u32 = 1400;
@@ -37,6 +40,15 @@ const PRESET_OPTIONS: &[(PalettePreset, &str)] = &[
     (PalettePreset::Cybersec, "CyberSec"),
     (PalettePreset::OledDark, "OLED Dark"),
     (PalettePreset::Custom, "Custom"),
+];
+
+const SHAPE_OPTIONS: &[(BackgroundShape, &str)] = &[
+    (BackgroundShape::Swirl, "Swirl"),
+    (BackgroundShape::Spiral, "Spiral"),
+    (BackgroundShape::Warped, "Warped"),
+    (BackgroundShape::Moire, "Moire"),
+    (BackgroundShape::Metaballs, "Metaballs"),
+    (BackgroundShape::Aurora, "Aurora"),
 ];
 
 const BRAND_OPTIONS: &[(LogoBrandSetting, &str)] = &[
@@ -64,6 +76,7 @@ const FPS_OPTIONS: &[(FpsMode, &str)] = &[
 pub enum TrayAction {
     OpenSettings,
     SetPreset(PalettePreset),
+    SetShape(BackgroundShape),
     SetBrand(LogoBrandSetting),
     SetLanguage(LogoLanguage),
     SetFps(FpsMode),
@@ -195,6 +208,11 @@ fn action_from_command(cmd: u32) -> Option<TrayAction> {
             PRESET_OPTIONS[(cmd - ID_PRESET_BASE) as usize].0,
         ));
     }
+    if (ID_SHAPE_BASE..ID_SHAPE_BASE + SHAPE_OPTIONS.len() as u32).contains(&cmd) {
+        return Some(TrayAction::SetShape(
+            SHAPE_OPTIONS[(cmd - ID_SHAPE_BASE) as usize].0,
+        ));
+    }
     if (ID_BRAND_BASE..ID_BRAND_BASE + BRAND_OPTIONS.len() as u32).contains(&cmd) {
         return Some(TrayAction::SetBrand(
             BRAND_OPTIONS[(cmd - ID_BRAND_BASE) as usize].0,
@@ -264,6 +282,7 @@ impl TrayIcon {
                 .map_err(|e| format!("AppendMenuW(sep) failed: {e}"))?;
 
             append_radio_submenu(menu, "Preset", PRESET_OPTIONS, config.palette_preset, ID_PRESET_BASE)?;
+            append_radio_submenu(menu, "Shape", SHAPE_OPTIONS, config.shape, ID_SHAPE_BASE)?;
             append_radio_submenu(menu, "Club Logo", BRAND_OPTIONS, config.logo_brand, ID_BRAND_BASE)?;
             append_radio_submenu(menu, "Language", LANGUAGE_OPTIONS, config.logo_language, ID_LANG_BASE)?;
             append_radio_submenu(menu, "FPS Mode", FPS_OPTIONS, config.fps_mode, ID_FPS_BASE)?;

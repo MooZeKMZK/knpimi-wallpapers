@@ -25,14 +25,14 @@ Each release includes `swirl-wallpaper-<tag>-linux-x86_64.tar.gz`, `swirl-wallpa
    ```
 2. Use the system tray icon (StatusNotifierItem) or CLI to customize live:
    - `swirl-wallpaper settings` — open the graphical Settings window
-   - `swirl-wallpaper set --preset cybersec --lang en` — update config and reload immediately
+   - `swirl-wallpaper set --preset cybersec --shape moire --lang en` — update config and reload immediately
    - `swirl-wallpaper show` — print the active TOML configuration
 
 ### Windows (`x86_64`)
 
 1. Download the standalone `swirl-wallpaper-<tag>-windows-x86_64.exe` and run it (optionally rename it to `swirl-wallpaper.exe` for convenience).
    - Because this club release is not code-signed, Windows SmartScreen may show a warning: click **More info → Run anyway**.
-2. Use the system tray icon to switch presets/branding/FPS, open the **Settings** window, or toggle **Start with Windows**.
+2. Use the system tray icon to switch presets/shapes/branding/FPS, open the **Settings** window, or toggle **Start with Windows**.
 3. You can also manage settings from a terminal with the downloaded executable (e.g. `.\swirl-wallpaper-<tag>-windows-x86_64.exe set`, `.\swirl-wallpaper-<tag>-windows-x86_64.exe show`, and `.\swirl-wallpaper-<tag>-windows-x86_64.exe settings`, or `.\swirl-wallpaper.exe ...` if renamed; local source builds produce `swirl-wallpaper-win.exe`).
 
 ### Android 15+ (`arm64-v8a`)
@@ -42,13 +42,14 @@ Each release includes `swirl-wallpaper-<tag>-linux-x86_64.tar.gz`, `swirl-wallpa
 
 ---
 
-Three counter-rotating analytical conic-gradient layers (24 s CW, 18 s CCW, 30 s CW; seamless 360-second loop) plus a smooth Gaussian pointer/touch orb are screen-blended, quantized into 4 palette bands, and shaded with 4×4 Bayer ordered dithering on a crisp virtual pixel grid — composited in a single GPU pass with a packed `2048×2048` monochrome white club logo atlas.
+Six single-pass procedural background heightfields — the default three-layer counter-rotating conic swirl (`24 s` CW, `18 s` CCW, `30 s` CW) plus `spiral`, `warped`, `moire`, `metaballs`, and `aurora` (all looping seamlessly every `360 s`) — are screen-blended with a smooth Gaussian pointer/touch orb, quantized into 4 palette bands, and shaded with 4×4 Bayer ordered dithering on a crisp virtual pixel grid, composited in one GPU pass with a packed `2048×2048` monochrome white club logo atlas.
 
 ## Features
 
 - **Shared native Rust core (`crates/swirl-core`):** identical configuration schema, power/FPS scheduler, and OpenGL renderer shared across Linux, Windows, and Android 15+.
 - **Responsive club & section branding:** `Auto (Match Preset)` default plus explicit `KNPiMI`, `WebDev`, `Data&AI`, `CyberSec`, or `None`. Automatically selects monochrome white **horizontal logos with text (`PL` / `EN`)** on widescreen/landscape (`aspect >= 1.2`) and **1:1 sygnets** on portrait/mobile/square screens (`aspect < 1.2`), per monitor.
-- **6 palette presets:** `KNPiMI` (`#2e64ae` → `#9f64a6`), `WebDev` (`#102a4c` → `#2e64ae`), `Data&AI` (`#2b1830` → `#9f64a6`), `CyberSec` (`#0b2418` → `#2e8555`), `OLED Dark` (`#000000` → `#5c3a66`), and `Custom`.
+- **6 procedural background shapes:** `swirl` *(default counter-rotating conic wedges)*, `spiral` *(Archimedean vortex arms)*, `warped` *(domain-warped liquid conic ribbons)*, `moire` *(orbiting interference wave rings)*, `metaballs` *(orbiting Gaussian blobs that fuse with the pointer orb)*, and `aurora` *(diagonal drifting wave curtains)* — all sharing the same 360 s seamless loop, 4-band Bayer dither, and interactive orb.
+- **6 palette presets:** `KNPiMI` (`#2e64ae` → `#9f64a6`), `WebDev` (`#061224` → `#2e64ae`), `Data&AI` (`#301042` → `#9f64a6`), `CyberSec` (`#0b2418` → `#2e8555`), `OLED Dark` (`#000000` → `#5c3a66`), and `Custom`.
 - **Single-source-of-truth shader math:** `shaders/swirl_core.glsl` + `shaders/atlas_layout.json` generate both GLES 3.00 shaders (Linux / Android 15+) and Desktop GL 3.30 Core shaders (Windows).
 - **Ultra-low resource usage:** single `2048×2048` logo atlas uploaded as `GL_R8` (~4 MB VRAM) on every platform; true sleep-paced render loop with zero busy-spinning and `0` FPS pause when occluded.
 
@@ -56,7 +57,23 @@ Three counter-rotating analytical conic-gradient layers (24 s CW, 18 s CCW, 30 s
 
 Captured directly from the live GLES 3.0 shader via `swirl-wallpaper --render-frame`.
 
-### Desktop (16:9 — Horizontal PL / EN Logos)
+### Background Shapes (Animated)
+
+Select any shape via `--shape <name>`, `shape = "<name>"` in `config.toml`, the desktop **Settings** window / system tray menu, or the Android app.
+
+| `swirl` *(default — Conic Wedges)* | `spiral` *(Archimedean Vortex)* |
+| :---: | :---: |
+| ![Swirl default animated preview](docs/screenshots/knpimi-preview.gif) | ![Spiral animated preview](docs/screenshots/shape-spiral.gif) |
+
+| `warped` *(Domain-Warped Ribbons)* | `moire` *(Interference Wave Rings)* |
+| :---: | :---: |
+| ![Warped Ribbons animated preview](docs/screenshots/shape-warped.gif) | ![Moire Ripples animated preview](docs/screenshots/shape-moire.gif) |
+
+| `metaballs` *(Orbiting Lava Blobs)* | `aurora` *(Diagonal Wave Curtains)* |
+| :---: | :---: |
+| ![Metaballs animated preview](docs/screenshots/shape-metaballs.gif) | ![Aurora Waves animated preview](docs/screenshots/shape-aurora.gif) |
+
+### Desktop Presets (16:9 — Horizontal PL / EN Logos)
 
 | WebDev (`en`) | Data&AI (`pl`) |
 | :---: | :---: |
@@ -111,8 +128,8 @@ The single `swirl-wallpaper` binary includes a StatusNotifierItem system tray ic
 # Open the graphical settings window
 swirl-wallpaper settings
 
-# Switch preset and language live (only explicitly passed keys change)
-swirl-wallpaper set --preset cybersec --lang en
+# Switch preset, background shape, and language live (only explicitly passed keys change)
+swirl-wallpaper set --preset cybersec --shape moire --lang en
 
 # Toggle pixelated logo mode or disable/re-enable the pointer orb
 swirl-wallpaper set --pixelated --no-orb
@@ -131,7 +148,7 @@ swirl-wallpaper set --config /path/to/config.toml --preset webdev --no-reload
 swirl-wallpaper show
 ```
 
-Run `swirl-wallpaper set --help` to see all supported flags (`--preset`, `--color-from`, `--color-to`, `--brand`, `--lang`, `--layout`, `--position`, `--scale`, `--opacity`, `--pixelated`/`--no-pixelated`, `--pixel-size`, `--max-dim`, `--speed`, `--orb`/`--no-orb`, `--fps`, `--backend`, `--reset`, `--no-reload`, `--config`).
+Run `swirl-wallpaper set --help` to see all supported flags (`--preset`, `--shape`, `--color-from`, `--color-to`, `--brand`, `--lang`, `--layout`, `--position`, `--scale`, `--opacity`, `--pixelated`/`--no-pixelated`, `--pixel-size`, `--max-dim`, `--speed`, `--orb`/`--no-orb`, `--fps`, `--backend`, `--reset`, `--no-reload`, `--config`).
 
 Invalid hex colors exit non-zero without touching the existing config file, and out-of-range numbers clamp cleanly with stderr warnings. `swirl-wallpaper set` verifies the daemon PID file (`$XDG_RUNTIME_DIR/swirl-wallpaper.pid`, fallback `/tmp/swirl-wallpaper-<uid>.pid`) against `/proc/<pid>` before sending `SIGHUP`, so it never signals an unrelated process.
 
@@ -153,14 +170,14 @@ swirl-wallpaper --preview --size 1280x720
 # Mobile 9:20 portrait preview (auto-switches to 1:1 sygnet)
 swirl-wallpaper --preview --size 450x960
 
-# CyberSec preset in English with pixelated logo mode
-swirl-wallpaper --preview --preset cybersec --lang en --pixelated
+# CyberSec preset with Moire Ripples shape in English and pixelated logo mode
+swirl-wallpaper --preview --preset cybersec --shape moire --lang en --pixelated
 ```
 
 Render a single frame headlessly (PNG or JPEG):
 
 ```bash
-swirl-wallpaper --render-frame frame.png --size 1920x1080 --preset knpimi --lang pl --time 8.0
+swirl-wallpaper --render-frame frame.png --size 1920x1080 --preset knpimi --shape spiral --lang pl --time 8.0
 ```
 
 Run `swirl-wallpaper --help` to see all CLI override flags (including `--no-tray`).
@@ -208,8 +225,8 @@ crates/swirl-linux/        Native Wayland/X11/GLES 3.00 runner, tray, systemd un
 crates/swirl-windows/      Native Win32/WGL/GL 3.30 runner, tray, startup helper
 crates/swirl-android/      Native Android 15+ JNI/EGL/GLES 3.00 library (libswirl_android.so)
 android/                   Android 15+ Gradle project (Kotlin/Compose preview + wallpaper service)
-docs/screenshots/          Runtime animated GIF & desktop (16:9) / mobile (9:20) PNG previews
-shaders/swirl_core.glsl    Canonical swirl + Bayer4 + logo composite math
+docs/screenshots/          Runtime animated shape GIFs & desktop (16:9) / mobile (9:20) PNG previews
+shaders/swirl_core.glsl    Canonical 6-shape heightfield + Bayer4 + logo composite math
 shaders/atlas_layout.json  Generated atlas slot UVs and intrinsic aspect ratios
 tools/                     Atlas builder, dual-target shader emitter + Python unit tests
 install.sh                 Single-package Linux installer / uninstaller

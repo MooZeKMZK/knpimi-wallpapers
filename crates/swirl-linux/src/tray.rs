@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use swirl_core::config::{FpsMode, LogoBrandSetting, LogoLanguage, PalettePreset};
+use swirl_core::config::{BackgroundShape, FpsMode, LogoBrandSetting, LogoLanguage, PalettePreset};
 use swirl_core::icon::tray_icon_argb32;
 
 const PRESET_OPTIONS: &[(PalettePreset, &str)] = &[
@@ -16,6 +16,15 @@ const PRESET_OPTIONS: &[(PalettePreset, &str)] = &[
     (PalettePreset::Cybersec, "CyberSec"),
     (PalettePreset::OledDark, "OLED Dark"),
     (PalettePreset::Custom, "Custom"),
+];
+
+const SHAPE_OPTIONS: &[(BackgroundShape, &str)] = &[
+    (BackgroundShape::Swirl, "Swirl"),
+    (BackgroundShape::Spiral, "Spiral"),
+    (BackgroundShape::Warped, "Warped"),
+    (BackgroundShape::Moire, "Moire"),
+    (BackgroundShape::Metaballs, "Metaballs"),
+    (BackgroundShape::Aurora, "Aurora"),
 ];
 
 const BRAND_OPTIONS: &[(LogoBrandSetting, &str)] = &[
@@ -43,6 +52,7 @@ const FPS_OPTIONS: &[(FpsMode, &str)] = &[
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayAction {
     SetPreset(PalettePreset),
+    SetShape(BackgroundShape),
     SetBrand(LogoBrandSetting),
     SetLanguage(LogoLanguage),
     SetFps(FpsMode),
@@ -67,6 +77,7 @@ pub fn apply_tray_action(
     let mut next = current.clone();
     match action {
         TrayAction::SetPreset(preset) => next.core.palette_preset = preset,
+        TrayAction::SetShape(shape) => next.core.shape = shape,
         TrayAction::SetBrand(brand) => next.core.logo_brand = brand,
         TrayAction::SetLanguage(lang) => next.core.logo_language = lang,
         TrayAction::SetFps(fps) => next.core.fps_mode = fps,
@@ -262,6 +273,7 @@ impl Tray for TrayService {
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
         let preset_selected = index_of(PRESET_OPTIONS, self.config.core.palette_preset);
+        let shape_selected = index_of(SHAPE_OPTIONS, self.config.core.shape);
         let brand_selected = index_of(BRAND_OPTIONS, self.config.core.logo_brand);
         let lang_selected = index_of(LANGUAGE_OPTIONS, self.config.core.logo_language);
         let fps_selected = index_of(FPS_OPTIONS, self.config.core.fps_mode);
@@ -286,6 +298,21 @@ impl Tray for TrayService {
                         }
                     }),
                     options: radio_options(PRESET_OPTIONS),
+                }
+                .into()],
+                ..Default::default()
+            }
+            .into(),
+            SubMenu {
+                label: "Shape".to_string(),
+                submenu: vec![RadioGroup {
+                    selected: shape_selected,
+                    select: Box::new(|tray: &mut Self, idx: usize| {
+                        if let Some(&(shape, _)) = SHAPE_OPTIONS.get(idx) {
+                            tray.handle_action(TrayAction::SetShape(shape));
+                        }
+                    }),
+                    options: radio_options(SHAPE_OPTIONS),
                 }
                 .into()],
                 ..Default::default()
@@ -446,6 +473,7 @@ mod tests {
 
         let actions = [
             TrayAction::SetPreset(PalettePreset::Cybersec),
+            TrayAction::SetShape(BackgroundShape::Aurora),
             TrayAction::SetBrand(LogoBrandSetting::Webdev),
             TrayAction::SetLanguage(LogoLanguage::En),
             TrayAction::SetFps(FpsMode::Fps30),
@@ -461,6 +489,7 @@ mod tests {
         assert!(warns.is_empty(), "unexpected warnings: {warns:?}");
         assert_eq!(loaded, current);
         assert_eq!(loaded.core.palette_preset, PalettePreset::Cybersec);
+        assert_eq!(loaded.core.shape, BackgroundShape::Aurora);
         assert_eq!(loaded.core.logo_brand, LogoBrandSetting::Webdev);
         assert_eq!(loaded.core.logo_language, LogoLanguage::En);
         assert_eq!(loaded.core.fps_mode, FpsMode::Fps30);

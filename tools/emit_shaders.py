@@ -87,6 +87,7 @@ uniform vec2 u_resolution;
 uniform float u_time;
 uniform vec3 u_color_from;
 uniform vec3 u_color_to;
+uniform int u_shape;
 uniform float u_pixel_size;
 uniform float u_max_dim;
 uniform vec2 u_pointer;
@@ -123,6 +124,7 @@ void main() {
         u_orb_alpha,
         u_color_from,
         u_color_to,
+        u_shape,
         snappedUv,
         vRes
     );
