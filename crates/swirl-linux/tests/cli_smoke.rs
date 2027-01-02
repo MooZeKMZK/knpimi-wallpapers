@@ -1,7 +1,8 @@
 use std::fs;
+use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 use swirl_core::config::{
@@ -1037,4 +1038,330 @@ fn test_cli_daemon_refuses_second_instance_and_preserves_pid_file() {
 
     drop(lock);
     assert!(!pid_path.exists());
+}
+
+fn build_mock_release(dir: &Path, tag: &str, override_sha: Option<&str>) -> PathBuf {
+    let mock_gh = dir.join("mock-gh");
+    let stage = dir.join("stage");
+    let tag_dir = mock_gh.join("releases").join("download").join(tag);
+    let latest_dir = mock_gh.join("releases").join("latest").join("download");
+    fs::create_dir_all(&stage).expect("mkdir stage");
+    fs::create_dir_all(&tag_dir).expect("mkdir tag release dir");
+    fs::create_dir_all(&latest_dir).expect("mkdir latest release dir");
+
+    let repo = repo_root();
+    fs::copy(bin(), stage.join("swirl-wallpaper")).expect("copy binary");
+    let staged_installer = stage.join("install.sh");
+    fs::copy(repo.join("install.sh"), &staged_installer).expect("copy install.sh");
+    let mut perms = fs::metadata(&staged_installer).expect("meta").permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&staged_installer, perms).expect("chmod install.sh");
+    fs::copy(
+        repo.join("crates/swirl-linux/systemd/swirl-wallpaper.service"),
+        stage.join("swirl-wallpaper.service"),
+    )
+    .expect("copy service");
+    fs::copy(
+        repo.join("crates/swirl-linux/config.example.toml"),
+        stage.join("config.example.toml"),
+    )
+    .expect("copy example config");
+
+    let asset_name = format!("swirl-wallpaper-{tag}-linux-x86_64.tar.gz");
+    let archive_path = tag_dir.join(&asset_name);
+    let tar_out = Command::new("tar")
+        .arg("-C")
+        .arg(&stage)
+        .arg("-czf")
+        .arg(&archive_path)
+        .args([
+            "swirl-wallpaper",
+            "install.sh",
+            "swirl-wallpaper.service",
+            "config.example.toml",
+        ])
+        .output()
+        .expect("run tar");
+    assert!(
+        tar_out.status.success(),
+        "tar failed: stderr={}",
+        String::from_utf8_lossy(&tar_out.stderr)
+    );
+
+    let sha = match override_sha {
+        Some(forced) => forced.to_string(),
+        None => {
+            let sum_out = Command::new("sha256sum")
+                .arg(&archive_path)
+                .output()
+                .expect("run sha256sum");
+            assert!(
+                sum_out.status.success(),
+                "sha256sum failed: stderr={}",
+                String::from_utf8_lossy(&sum_out.stderr)
+            );
+            String::from_utf8_lossy(&sum_out.stdout)
+                .split_whitespace()
+                .next()
+                .expect("sha256sum output hash")
+                .to_string()
+        }
+    };
+
+    let sums_content = format!("{sha}  {asset_name}\n");
+    fs::write(tag_dir.join("SHA256SUMS.txt"), &sums_content).expect("write tag SHA256SUMS");
+    fs::write(latest_dir.join("SHA256SUMS.txt"), &sums_content).expect("write latest SHA256SUMS");
+
+    mock_gh
+}
+
+fn run_piped_install_sh(script: &[u8], args: &[&str], envs: &[(&str, &str)], remove_envs: &[&str]) -> Output {
+    let mut cmd = Command::new("bash");
+    cmd.arg("-s")
+        .arg("--")
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for key in remove_envs {
+        cmd.env_remove(key);
+    }
+    for (k, v) in envs {
+        cmd.env(k, v);
+    }
+    let mut child = cmd.spawn().expect("spawn bash -s");
+    {
+        let stdin = child.stdin.as_mut().expect("piped stdin");
+        stdin.write_all(script).expect("write install.sh to stdin");
+    }
+    child.wait_with_output().expect("wait for bash -s")
+}
+
+#[test]
+fn test_install_sh_piped_stdin_remote_install_and_verify() {
+    let dir = TempDir::new().expect("tempdir");
+    let mock_gh = build_mock_release(dir.path(), "v9.9.9", None);
+    let base_url = format!("file://{}", mock_gh.display());
+
+    let prefix = dir.path().join("my prefix");
+    let cfg_dir = dir.path().join("cfg");
+    let sysd_dir = dir.path().join("sysd");
+    let script = fs::read(repo_root().join("install.sh")).expect("read install.sh");
+
+    let install_out = run_piped_install_sh(
+        &script,
+        &[
+            "--prefix",
+            prefix.to_str().expect("utf8"),
+            "--config-dir",
+            cfg_dir.to_str().expect("utf8"),
+            "--systemd-dir",
+            sysd_dir.to_str().expect("utf8"),
+        ],
+        &[("SWIRL_RELEASE_BASE_URL", base_url.as_str())],
+        &[],
+    );
+    let stdout = String::from_utf8_lossy(&install_out.stdout);
+    let stderr = String::from_utf8_lossy(&install_out.stderr);
+    assert!(
+        install_out.status.success(),
+        "piped remote install failed:\nstdout={stdout}\nstderr={stderr}"
+    );
+
+    let installed_bin = prefix.join("bin").join("swirl-wallpaper");
+    let installed_service = sysd_dir.join("swirl-wallpaper.service");
+    let installed_cfg = cfg_dir.join("config.toml");
+
+    assert!(installed_bin.exists(), "installed binary missing");
+    let help_out = Command::new(&installed_bin)
+        .arg("--help")
+        .output()
+        .expect("run installed binary --help");
+    assert!(help_out.status.success(), "installed binary --help failed");
+
+    let service_text = fs::read_to_string(&installed_service).expect("read service");
+    let expected_exec = format!("ExecStart=\"{}\"", installed_bin.display());
+    assert!(
+        service_text.lines().any(|l| l == expected_exec),
+        "expected `{expected_exec}` in service file:\n{service_text}"
+    );
+    assert!(installed_cfg.exists(), "default config.toml missing");
+
+    // Re-run piped uninstall with broken release URL to prove it never touches the network.
+    let uninstall_out = run_piped_install_sh(
+        &script,
+        &[
+            "--uninstall",
+            "--prefix",
+            prefix.to_str().expect("utf8"),
+            "--config-dir",
+            cfg_dir.to_str().expect("utf8"),
+            "--systemd-dir",
+            sysd_dir.to_str().expect("utf8"),
+        ],
+        &[("SWIRL_RELEASE_BASE_URL", "file:///nonexistent")],
+        &[],
+    );
+    assert!(
+        uninstall_out.status.success(),
+        "piped uninstall failed:\nstdout={}\nstderr={}",
+        String::from_utf8_lossy(&uninstall_out.stdout),
+        String::from_utf8_lossy(&uninstall_out.stderr)
+    );
+    assert!(!installed_bin.exists(), "uninstall should remove binary");
+    assert!(
+        !installed_service.exists(),
+        "uninstall should remove systemd unit"
+    );
+    assert!(installed_cfg.exists(), "uninstall must preserve config.toml");
+}
+
+#[test]
+fn test_install_sh_remote_rejects_checksum_mismatch_without_touching_existing() {
+    let dir = TempDir::new().expect("tempdir");
+    let bad_sha = "0".repeat(64);
+    let mock_gh = build_mock_release(dir.path(), "v9.9.9", Some(&bad_sha));
+    let base_url = format!("file://{}", mock_gh.display());
+
+    let prefix = dir.path().join("prefix");
+    let bin_dir = prefix.join("bin");
+    fs::create_dir_all(&bin_dir).expect("mkdir bin");
+    let installed_bin = bin_dir.join("swirl-wallpaper");
+    fs::write(&installed_bin, b"existing-binary").expect("write sentinel");
+
+    let cfg_dir = dir.path().join("cfg");
+    let sysd_dir = dir.path().join("sysd");
+    let installer = repo_root().join("install.sh");
+
+    let out = Command::new(&installer)
+        .env("SWIRL_RELEASE_BASE_URL", &base_url)
+        .args([
+            "--remote",
+            "--prefix",
+            prefix.to_str().expect("utf8"),
+            "--config-dir",
+            cfg_dir.to_str().expect("utf8"),
+            "--systemd-dir",
+            sysd_dir.to_str().expect("utf8"),
+        ])
+        .output()
+        .expect("run install.sh --remote");
+
+    assert!(
+        !out.status.success(),
+        "checksum mismatch must exit non-zero:\nstdout={}\nstderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stderr_lc = String::from_utf8_lossy(&out.stderr).to_lowercase();
+    assert!(
+        stderr_lc.contains("checksum") || stderr_lc.contains("sha-256"),
+        "stderr must mention checksum/SHA-256 mismatch, got: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        fs::read(&installed_bin).expect("read sentinel"),
+        b"existing-binary",
+        "existing binary must remain untouched on checksum mismatch"
+    );
+    assert!(
+        !cfg_dir.exists() && !sysd_dir.exists(),
+        "config and systemd directories must not be created on checksum mismatch"
+    );
+}
+
+#[test]
+fn test_install_sh_remote_rejects_invalid_version_and_handles_missing_systemctl() {
+    let dir = TempDir::new().expect("tempdir");
+    let installer = repo_root().join("install.sh");
+
+    for bad_tag in ["../evil", "..", "v1;id"] {
+        let out = Command::new(&installer)
+            .env("SWIRL_RELEASE_BASE_URL", "file:///nonexistent")
+            .args(["--version", bad_tag])
+            .output()
+            .expect("run install.sh --version bad");
+        assert!(
+            !out.status.success(),
+            "invalid version `{bad_tag}` must exit non-zero"
+        );
+        let stderr_lc = String::from_utf8_lossy(&out.stderr).to_lowercase();
+        assert!(
+            stderr_lc.contains("invalid") && stderr_lc.contains("version"),
+            "stderr must mention invalid version for `{bad_tag}`, got: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    let mock_gh = build_mock_release(dir.path(), "v9.9.9", None);
+    let base_url = format!("file://{}", mock_gh.display());
+    let fake_home = dir.path().join("home");
+    let fake_xdg_cfg = dir.path().join("xdg-config");
+    let fake_xdg_run = dir.path().join("xdg-runtime");
+    fs::create_dir_all(&fake_home).expect("mkdir fake home");
+    fs::create_dir_all(&fake_xdg_cfg).expect("mkdir fake xdg config");
+    fs::create_dir_all(&fake_xdg_run).expect("mkdir fake xdg runtime");
+
+    let script = fs::read(&installer).expect("read install.sh");
+    let install_out = run_piped_install_sh(
+        &script,
+        &[],
+        &[
+            ("HOME", fake_home.to_str().expect("utf8")),
+            ("XDG_CONFIG_HOME", fake_xdg_cfg.to_str().expect("utf8")),
+            ("XDG_RUNTIME_DIR", fake_xdg_run.to_str().expect("utf8")),
+            ("SWIRL_RELEASE_BASE_URL", base_url.as_str()),
+        ],
+        &["DBUS_SESSION_BUS_ADDRESS"],
+    );
+    let install_combined = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&install_out.stdout),
+        String::from_utf8_lossy(&install_out.stderr)
+    );
+    assert!(
+        install_out.status.success(),
+        "piped install without systemctl failed:\n{install_combined}"
+    );
+    assert!(
+        install_combined.contains("systemctl --user"),
+        "expected manual systemctl --user guidance:\n{install_combined}"
+    );
+
+    let installed_bin = fake_home.join(".local/bin/swirl-wallpaper");
+    let installed_service = fake_home.join(".config/systemd/user/swirl-wallpaper.service");
+    let installed_cfg = fake_xdg_cfg.join("swirl-wallpaper/config.toml");
+    assert!(installed_bin.exists(), "installed binary missing under fake HOME");
+    assert!(
+        installed_service.exists(),
+        "installed systemd unit missing under fake HOME"
+    );
+    assert!(
+        installed_cfg.exists(),
+        "installed config.toml missing under fake XDG_CONFIG_HOME"
+    );
+
+    let uninstall_out = run_piped_install_sh(
+        &script,
+        &["--uninstall"],
+        &[
+            ("HOME", fake_home.to_str().expect("utf8")),
+            ("XDG_CONFIG_HOME", fake_xdg_cfg.to_str().expect("utf8")),
+            ("XDG_RUNTIME_DIR", fake_xdg_run.to_str().expect("utf8")),
+            ("SWIRL_RELEASE_BASE_URL", "file:///nonexistent"),
+        ],
+        &["DBUS_SESSION_BUS_ADDRESS"],
+    );
+    assert!(
+        uninstall_out.status.success(),
+        "piped uninstall without systemctl failed:\nstdout={}\nstderr={}",
+        String::from_utf8_lossy(&uninstall_out.stdout),
+        String::from_utf8_lossy(&uninstall_out.stderr)
+    );
+    assert!(!installed_bin.exists(), "uninstall should remove binary");
+    assert!(
+        !installed_service.exists(),
+        "uninstall should remove systemd unit"
+    );
+    assert!(installed_cfg.exists(), "uninstall must preserve config.toml");
 }

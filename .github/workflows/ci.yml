@@ -46,6 +46,9 @@ jobs:
       - name: Run Python tooling tests
         run: python3 -m unittest discover -s tools/tests -v
 
+      - name: Validate install.sh syntax
+        run: bash -n install.sh
+
       - name: Run Rust workspace tests (with software EGL)
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
@@ -77,6 +80,10 @@ jobs:
 
       - name: Build swirl-windows release binary
         run: cargo build --release -p swirl-windows
+
+      - name: Test Windows PowerShell installer (Windows PowerShell 5.1)
+        shell: cmd
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/tests/test_install_ps1.ps1 -BinaryPath target/release/swirl-wallpaper-win.exe
 
   android:
     name: Android 15+ (arm64-v8a, 16 KB align, Gradle debug)

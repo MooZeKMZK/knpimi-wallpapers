@@ -287,11 +287,19 @@ jobs:
     env:
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
       - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+
+      - name: Stage install scripts
+        run: |
+          install -Dm755 install.sh dist/install.sh
+          install -Dm644 install.ps1 dist/install.ps1
 
       - name: Generate SHA256SUMS.txt
         run: |
@@ -302,7 +310,9 @@ jobs:
           test -f "${LINUX_ASSET}"
           test -f "${WINDOWS_ASSET}"
           test -f "${ANDROID_ASSET}"
-          sha256sum "${LINUX_ASSET}" "${WINDOWS_ASSET}" "${ANDROID_ASSET}" > SHA256SUMS.txt
+          test -f install.sh
+          test -f install.ps1
+          sha256sum "${LINUX_ASSET}" "${WINDOWS_ASSET}" "${ANDROID_ASSET}" install.sh install.ps1 > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Publish single GitHub Release with all platform assets
@@ -316,4 +326,6 @@ jobs:
             dist/swirl-wallpaper-${{ needs.prepare.outputs.tag }}-linux-x86_64.tar.gz
             dist/swirl-wallpaper-${{ needs.prepare.outputs.tag }}-windows-x86_64.exe
             dist/swirl-wallpaper-${{ needs.prepare.outputs.tag }}-android15-arm64.apk
+            dist/install.sh
+            dist/install.ps1
             dist/SHA256SUMS.txt
