@@ -51,7 +51,7 @@ function Assert-SwirlValidVersionTag {
     if ([string]::IsNullOrEmpty($Tag)) {
         return
     }
-    if ($Tag -notmatch '^[A-Za-z0-9._-]+$' -or $Tag -eq '.' -or $Tag.Contains('..')) {
+    if ($Tag -notmatch '\A[A-Za-z0-9._-]+\z' -or $Tag -eq '.' -or $Tag.Contains('..')) {
         throw "Invalid version tag '$Tag'. Allowed characters: letters, digits, '.', '_', '-' (no '.' or '..' traversal)."
     }
 }
@@ -405,8 +405,16 @@ if (Test-Path -LiteralPath $ShortcutPath) {
 
 Update-UserPath -Dir $InstallDir -Add $false
 
-if (-not [string]::IsNullOrWhiteSpace($env:TEMP) -and (Test-Path -LiteralPath $env:TEMP)) {
-    Set-Location -LiteralPath $env:TEMP
+$loc = Get-Location
+if ($loc.Provider.Name -eq 'FileSystem') {
+    $currentDir = [System.IO.Path]::GetFullPath($loc.ProviderPath).TrimEnd('\')
+    $installDirNorm = [System.IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
+    $isInsideInstallDir = [string]::Equals($currentDir, $installDirNorm, [System.StringComparison]::OrdinalIgnoreCase) -or
+        $currentDir.StartsWith($installDirNorm + '\', [System.StringComparison]::OrdinalIgnoreCase)
+    $tempTarget = if (-not [string]::IsNullOrWhiteSpace($env:TEMP)) { $env:TEMP } else { [System.IO.Path]::GetTempPath() }
+    if ($isInsideInstallDir -and -not [string]::IsNullOrWhiteSpace($tempTarget) -and (Test-Path -LiteralPath $tempTarget)) {
+        Set-Location -LiteralPath $tempTarget
+    }
 }
 
 if (Test-Path -LiteralPath $InstallDir) {
@@ -428,21 +436,23 @@ if (Test-Path -LiteralPath $InstallDir) {
     }
 }
 
-$configPath = Join-Path $env:APPDATA 'swirl-wallpaper\config.toml'
-if ($Purge) {
-    if (Test-Path -LiteralPath $configPath) {
-        Remove-Item -LiteralPath $configPath -Force
-        Write-Host "Removed user config: $configPath"
-    }
-    $configDir = Split-Path -Path $configPath -Parent
-    if (Test-Path -LiteralPath $configDir) {
-        $remaining = @(Get-ChildItem -LiteralPath $configDir -Force -ErrorAction SilentlyContinue)
-        if ($remaining.Count -eq 0) {
-            Remove-Item -LiteralPath $configDir -Force -ErrorAction SilentlyContinue
+if (-not [string]::IsNullOrWhiteSpace($env:APPDATA)) {
+    $configPath = Join-Path $env:APPDATA 'swirl-wallpaper\config.toml'
+    if ($Purge) {
+        if (Test-Path -LiteralPath $configPath) {
+            Remove-Item -LiteralPath $configPath -Force
+            Write-Host "Removed user config: $configPath"
         }
+        $configDir = Split-Path -Path $configPath -Parent
+        if (Test-Path -LiteralPath $configDir) {
+            $remaining = @(Get-ChildItem -LiteralPath $configDir -Force -ErrorAction SilentlyContinue)
+            if ($remaining.Count -eq 0) {
+                Remove-Item -LiteralPath $configDir -Force -ErrorAction SilentlyContinue
+            }
+        }
+    } elseif (Test-Path -LiteralPath $configPath) {
+        Write-Host "Preserved user config: $configPath (pass -Purge to remove)"
     }
-} elseif (Test-Path -LiteralPath $configPath) {
-    Write-Host "Preserved user config: $configPath (pass -Purge to remove)"
 }
 
 Write-Host 'swirl-wallpaper has been uninstalled.'
@@ -458,8 +468,8 @@ function Write-UninstallScript {
     )
     $scriptPath = Join-Path $InstallDirPath 'uninstall.ps1'
     $content = Get-SwirlUninstallScriptContent -InstallDirPath $InstallDirPath -ShortcutPath $ShortcutPath
-    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-    [System.IO.File]::WriteAllText($scriptPath, $content, $utf8NoBom)
+    $utf8Bom = New-Object System.Text.UTF8Encoding($true)
+    [System.IO.File]::WriteAllText($scriptPath, $content, $utf8Bom)
     return $scriptPath
 }
 
@@ -517,7 +527,8 @@ try {
         if ([string]::IsNullOrWhiteSpace($baseUrl)) {
             $baseUrl = $DefaultReleaseBaseUrl
         }
-        $tempDir = Join-Path $env:TEMP ('swirl-wallpaper-install-' + [Guid]::NewGuid().ToString('N'))
+        $tempRoot = if (-not [string]::IsNullOrWhiteSpace($env:TEMP)) { $env:TEMP } else { [System.IO.Path]::GetTempPath() }
+        $tempDir = Join-Path $tempRoot ('swirl-wallpaper-install-' + [Guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
         $release = Resolve-AndDownloadRelease -BaseUrl $baseUrl -RequestedVersion $Version -TempDir $tempDir
         $exeSrc = $release.ExePath
@@ -546,6 +557,7 @@ if (-not $NoShortcut) {
         New-Item -ItemType Directory -Path $shortcutDir -Force | Out-Null
     }
     $shell = New-Object -ComObject WScript.Shell
+    $shortcut = $null
     try {
         $shortcut = $shell.CreateShortcut($shortcutPath)
         $shortcut.TargetPath = $exeDest
@@ -553,6 +565,9 @@ if (-not $NoShortcut) {
         $shortcut.Description = 'KNPiMI Swirl Animated Wallpaper'
         $shortcut.Save()
     } finally {
+        if ($null -ne $shortcut) {
+            [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($shortcut)
+        }
         [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
     }
 }

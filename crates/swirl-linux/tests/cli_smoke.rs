@@ -1264,6 +1264,10 @@ fn test_install_sh_remote_rejects_checksum_mismatch_without_touching_existing() 
         b"existing-binary",
         "existing binary must remain untouched on checksum mismatch"
     );
+    assert!(
+        !cfg_dir.exists() && !sysd_dir.exists(),
+        "config and systemd directories must not be created on checksum mismatch"
+    );
 }
 
 #[test]
@@ -1271,7 +1275,7 @@ fn test_install_sh_remote_rejects_invalid_version_and_handles_missing_systemctl(
     let dir = TempDir::new().expect("tempdir");
     let installer = repo_root().join("install.sh");
 
-    for bad_tag in ["../evil", "v1;id"] {
+    for bad_tag in ["../evil", "..", "v1;id"] {
         let out = Command::new(&installer)
             .env("SWIRL_RELEASE_BASE_URL", "file:///nonexistent")
             .args(["--version", bad_tag])

@@ -30,7 +30,7 @@ Each release includes `install.sh`, `install.ps1`, `swirl-wallpaper-<tag>-linux-
 
 ### Windows (`x86_64`)
 
-1. Install hands-off in PowerShell with one command (verifies the SHA-256 checksum against `SHA256SUMS.txt`, installs to `%LOCALAPPDATA%\Programs\swirl-wallpaper`, adds `swirl-wallpaper` to your user `PATH`, creates a Start Menu shortcut and **Installed Apps** entry, enables **Start with Windows**, and launches immediately):
+1. Install hands-off in PowerShell with one command (verifies the SHA-256 checksum against `SHA256SUMS.txt`, installs to `%LOCALAPPDATA%\Programs\swirl-wallpaper`, adds `swirl-wallpaper` to your user `PATH`, creates a Start Menu shortcut and **Installed Apps** entry, enables **Start with Windows**, preserves any existing `%APPDATA%\swirl-wallpaper\config.toml` on upgrade, and launches immediately):
    ```powershell
    irm https://github.com/MooZeKMZK/knpimi-wallpapers/releases/latest/download/install.ps1 | iex
    ```
@@ -40,7 +40,10 @@ Each release includes `install.sh`, `install.ps1`, `swirl-wallpaper-<tag>-linux-
    - `swirl-wallpaper settings` — open the graphical Settings window
    - `swirl-wallpaper set --preset cybersec --shape moire --lang en` — update config and reload immediately
    - `swirl-wallpaper show` — print the active TOML configuration
-3. To uninstall later, remove **Swirl Wallpaper** via Windows Settings → **Installed Apps** → **Swirl Wallpaper**, or run `%LOCALAPPDATA%\Programs\swirl-wallpaper\uninstall.ps1` (pass `-Purge` to also remove saved configuration).
+3. To uninstall later (preserves `%APPDATA%\swirl-wallpaper\config.toml`), remove **Swirl Wallpaper** via Windows Settings → **Installed Apps**, or run in PowerShell (pass `-Purge` to also remove saved configuration):
+   ```powershell
+   & "$env:LOCALAPPDATA\Programs\swirl-wallpaper\uninstall.ps1"
+   ```
 
 ### Android 15+ (`arm64-v8a`)
 

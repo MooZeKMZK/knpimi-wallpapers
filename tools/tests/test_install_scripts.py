@@ -157,6 +157,10 @@ class TestInstallPs1Contracts(unittest.TestCase):
         self.assertRegex(content, r"FindWindowW\([^)]*\[NullString\]::Value\)")
         self.assertNotRegex(content, r"FindWindowW\([^)]*\$null\b")
 
+        # Generated uninstall.ps1 must use UTF-8 with BOM for Windows PowerShell 5.1 non-ASCII paths.
+        self.assertIn("UTF8Encoding($true)", content)
+        self.assertNotIn("UTF8Encoding($false)", content)
+
         # Keep daemon-stop and PATH logic single-sourced and emitted into uninstall.ps1.
         self.assertIn("function Update-SwirlPathString", content)
         self.assertIn("Function:\\$fnName", content)
@@ -295,7 +299,8 @@ class TestReadmeInstallDocs(unittest.TestCase):
             "curl -fsSL https://github.com/MooZeKMZK/knpimi-wallpapers/releases/latest/download/install.sh | bash -s -- --uninstall",
             "irm https://github.com/MooZeKMZK/knpimi-wallpapers/releases/latest/download/install.ps1 | iex",
             r"%LOCALAPPDATA%\Programs\swirl-wallpaper",
-            r"%LOCALAPPDATA%\Programs\swirl-wallpaper\uninstall.ps1",
+            r"%APPDATA%\swirl-wallpaper\config.toml",
+            r'& "$env:LOCALAPPDATA\Programs\swirl-wallpaper\uninstall.ps1"',
             "Installed Apps",
             "uninstall.ps1",
             "--uninstall",
@@ -312,6 +317,16 @@ class TestReadmeInstallDocs(unittest.TestCase):
         self.assertIsNotNone(layout_match, "README.md must keep the Repository Layout code block")
         self.assertIn("install.ps1", layout_match.group("tree"))
         self.assertIn("install.sh", layout_match.group("tree"))
+
+        windows_match = re.search(
+            r"^### Windows \(`x86_64`\)\s*\n(?P<section>.*?)(?=^### |\Z)",
+            content,
+            flags=re.MULTILINE | re.DOTALL,
+        )
+        self.assertIsNotNone(windows_match, "README.md must keep the Windows install section")
+        win_section = windows_match.group("section")
+        self.assertIn(r"preserves any existing `%APPDATA%\swirl-wallpaper\config.toml`", win_section)
+        self.assertIn(r"preserves `%APPDATA%\swirl-wallpaper\config.toml`", win_section)
 
 
 if __name__ == "__main__":

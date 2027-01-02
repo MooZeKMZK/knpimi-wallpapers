@@ -264,7 +264,7 @@ try {
     }
 
     New-Item -ItemType Directory -Path $configDir -Force | Out-Null
-    $sentinelConfig = "# swirl-test-sentinel`npreset = `"cybersec`"`n"
+    $sentinelConfig = "# swirl-test-sentinel`npalette_preset = `"cybersec`"`n"
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     [System.IO.File]::WriteAllText($configPath, $sentinelConfig, $utf8NoBom)
 
@@ -280,7 +280,8 @@ try {
     $showOut = Join-Path $tmp 'show.out'
     $showErr = Join-Path $tmp 'show.err'
     $showProc = Start-Process -FilePath $installedExe -ArgumentList @('show') -RedirectStandardOutput $showOut -RedirectStandardError $showErr -WindowStyle Hidden -Wait -PassThru
-    Assert-True ($showProc.ExitCode -eq 0) "swirl-wallpaper.exe show exited with code $($showProc.ExitCode)"
+    $showErrText = if (Test-Path -LiteralPath $showErr) { [System.IO.File]::ReadAllText($showErr) } else { '' }
+    Assert-True ($showProc.ExitCode -eq 0) "swirl-wallpaper.exe show exited with code $($showProc.ExitCode): $showErrText"
 
     $uTokens = $null
     $uErrors = $null
@@ -298,7 +299,7 @@ try {
 
     $uninstallKeySnap = Get-RegistryValueSnapshot -SubKey $uninstallSubKey -Name 'UninstallString'
     Assert-True ($uninstallKeySnap.Exists) 'UninstallString registry value missing'
-    Assert-True ([string]$uninstallKeySnap.Value).Contains("`"$uninstallPs1`"") "Unexpected UninstallString: $($uninstallKeySnap.Value)"
+    Assert-True (([string]$uninstallKeySnap.Value).Contains("`"$uninstallPs1`"")) "Unexpected UninstallString: $($uninstallKeySnap.Value)"
 
     $runKeySnap = Get-RegistryValueSnapshot -SubKey $runSubKey -Name 'SwirlWallpaper'
     Assert-True ($runKeySnap.Exists) 'Run\SwirlWallpaper registry value missing'
@@ -387,6 +388,32 @@ try {
 
     & $remoteUninstall
     Assert-True (-not (Test-Path -LiteralPath $remoteInstallDir)) 'Remote install dir was not removed by uninstall.ps1'
+
+    # --- Case 4: Non-ASCII Polish directory path + UTF-8 BOM + caller cwd preservation ---
+    Write-Host 'Case 4: Non-ASCII Polish install directory, UTF-8 BOM, and offline uninstall'
+    $polishName = 'Swirl ' + ([char]0x0141) + ([char]0x00F3) + 'd' + ([char]0x017A) + ' Dir'
+    $unicodeInstallDir = Join-Path $tmp $polishName
+    $unicodeExe = Join-Path $unicodeInstallDir 'swirl-wallpaper.exe'
+    $unicodeUninstall = Join-Path $unicodeInstallDir 'uninstall.ps1'
+
+    & $installScript -BinaryPath $BinaryPath -InstallDir $unicodeInstallDir -NoStart
+    Assert-True (Test-Path -LiteralPath $unicodeExe -PathType Leaf) 'Unicode-path swirl-wallpaper.exe missing'
+    Assert-True (Test-Path -LiteralPath $unicodeUninstall -PathType Leaf) 'Unicode-path uninstall.ps1 missing'
+
+    $uBytes = [System.IO.File]::ReadAllBytes($unicodeUninstall)
+    Assert-True ($uBytes.Length -ge 3 -and $uBytes[0] -eq 0xEF -and $uBytes[1] -eq 0xBB -and $uBytes[2] -eq 0xBF) 'Generated uninstall.ps1 must start with UTF-8 BOM'
+
+    $uUniTokens = $null
+    $uUniErrors = $null
+    [void][System.Management.Automation.Language.Parser]::ParseFile($unicodeUninstall, [ref]$uUniTokens, [ref]$uUniErrors)
+    Assert-True (@($uUniErrors).Count -eq 0) "Unicode uninstall.ps1 had AST parse errors: $($uUniErrors -join '; ')"
+
+    $outsideDir = Join-Path $tmp 'outside-cwd'
+    New-Item -ItemType Directory -Path $outsideDir -Force | Out-Null
+    Set-Location -LiteralPath $outsideDir
+    & $unicodeUninstall
+    Assert-True ([string]::Equals((Get-Location).ProviderPath.TrimEnd('\'), $outsideDir.TrimEnd('\'), [System.StringComparison]::OrdinalIgnoreCase)) "uninstall.ps1 changed caller cwd unexpectedly: $((Get-Location).ProviderPath)"
+    Assert-True (-not (Test-Path -LiteralPath $unicodeInstallDir)) 'Unicode install directory was not removed by uninstall.ps1'
 
     Write-Host 'All install.ps1 tests passed.'
 } finally {

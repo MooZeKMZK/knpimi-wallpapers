@@ -179,7 +179,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-if [[ -n "${VERSION}" && ! "${VERSION}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+if [[ -n "${VERSION}" && ( ! "${VERSION}" =~ ^[A-Za-z0-9._-]+$ || "${VERSION}" == "." || "${VERSION}" == *..* ) ]]; then
     echo "install.sh: error: invalid version tag '${VERSION}' (allowed: letters, digits, '.', '_', '-')" >&2
     exit 1
 fi
@@ -274,6 +274,9 @@ if [[ "${REMOTE_MODE}" -eq 1 ]]; then
             cand_sha="${BASH_REMATCH[1]}"
             cand_asset="${BASH_REMATCH[2]}"
             cand_tag="${BASH_REMATCH[3]}"
+            if [[ "${cand_tag}" == "." || "${cand_tag}" == *..* ]]; then
+                continue
+            fi
             if [[ -n "${VERSION}" && "${cand_tag}" != "${VERSION}" ]]; then
                 continue
             fi
