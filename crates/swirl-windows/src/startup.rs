@@ -65,8 +65,10 @@ pub fn is_enabled() -> bool {
 
     let u16_count = (byte_len as usize) / 2;
     let wide: Vec<u16> = buf[..u16_count * 2]
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes(*c))
         .collect();
     let text = String::from_utf16_lossy(&wide);
     !text.trim_matches('\0').trim().is_empty()

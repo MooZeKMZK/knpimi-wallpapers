@@ -114,7 +114,12 @@ fn create_hicon_from_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<HICON,
 
     let pixel_count = (width as usize) * (height as usize);
     let dst = unsafe { std::slice::from_raw_parts_mut(bits_ptr as *mut u8, pixel_count * 4) };
-    for (src_px, dst_px) in rgba.chunks_exact(4).zip(dst.chunks_exact_mut(4)) {
+    for (src_px, dst_px) in rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(dst.as_chunks_mut::<4>().0.iter_mut())
+    {
         // Win32 32-bpp DIB expects BGRA byte order.
         dst_px[0] = src_px[2];
         dst_px[1] = src_px[1];

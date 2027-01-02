@@ -207,7 +207,7 @@ Build from source (requires JDK 21, Gradle 8.11+, Android SDK 35, NDK r28, `aarc
 ```bash
 rustup target add aarch64-linux-android
 cargo install cargo-ndk
-cargo ndk -t arm64-v8a -p 35 -o android/app/src/main/jniLibs build --release -p swirl-android
+cargo ndk -t arm64-v8a --platform 35 -o android/app/src/main/jniLibs build --release -p swirl-android
 gradle -p android testDebugUnitTest assembleDebug
 ```
 
