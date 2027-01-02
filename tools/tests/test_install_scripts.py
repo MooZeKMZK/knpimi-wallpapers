@@ -2,9 +2,77 @@ import re
 import unittest
 from pathlib import Path
 
+try:
+    import yaml
+except ImportError:  # pragma: no cover - optional in minimal Python environments
+    yaml = None
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 INSTALL_PS1 = REPO_ROOT / "install.ps1"
 TEST_INSTALL_PS1 = REPO_ROOT / "tools" / "tests" / "test_install_ps1.ps1"
+RELEASE_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "release.yml"
+CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+
+
+def _extract_job_block(workflow_text: str, job_name: str) -> str:
+    lines = workflow_text.splitlines()
+    in_jobs = False
+    in_target = False
+    block: list[str] = []
+    for line in lines:
+        if not in_jobs:
+            if line == "jobs:":
+                in_jobs = True
+            continue
+        if re.match(r"^\S", line):
+            break
+        if re.match(rf"^  {re.escape(job_name)}:\s*$", line):
+            in_target = True
+            continue
+        if in_target:
+            if re.match(r"^  [A-Za-z0-9_-]+:\s*$", line):
+                break
+            block.append(line)
+    return "\n".join(block)
+
+
+def _load_job_steps(path: Path, job_name: str) -> list[dict]:
+    text = path.read_text(encoding="utf-8")
+    if yaml is not None:
+        data = yaml.safe_load(text)
+        return data["jobs"][job_name]["steps"]
+
+    job_block = _extract_job_block(text, job_name)
+    steps: list[dict] = []
+    current_lines: list[str] = []
+    in_steps = False
+    for line in job_block.splitlines():
+        if re.match(r"^    steps:\s*$", line):
+            in_steps = True
+            continue
+        if not in_steps:
+            continue
+        if re.match(r"^    \S", line):
+            break
+        if re.match(r"^      - ", line):
+            if current_lines:
+                steps.append({"_raw": "\n".join(current_lines)})
+            current_lines = [line]
+        elif current_lines:
+            current_lines.append(line)
+    if current_lines:
+        steps.append({"_raw": "\n".join(current_lines)})
+    return steps
+
+
+def _step_text(step: dict) -> str:
+    if "_raw" in step:
+        return step["_raw"]
+    parts = [str(step.get("name", "")), str(step.get("uses", "")), str(step.get("run", ""))]
+    with_block = step.get("with")
+    if isinstance(with_block, dict):
+        parts.extend(str(v) for v in with_block.values())
+    return "\n".join(parts)
 
 
 class TestInstallPs1Contracts(unittest.TestCase):
@@ -120,6 +188,100 @@ class TestInstallPs1Contracts(unittest.TestCase):
         # Hashtable.Values shadows a 'Values' key; snapshot must use 'Entries'.
         self.assertNotIn("$Snapshot.Values", content)
         self.assertIn("$Snapshot.Entries", content)
+
+
+class TestWorkflowContracts(unittest.TestCase):
+    def test_release_workflow_attaches_install_scripts_and_hashes_them(self):
+        self.assertTrue(RELEASE_WORKFLOW.is_file(), f"Missing release workflow: {RELEASE_WORKFLOW}")
+        steps = _load_job_steps(RELEASE_WORKFLOW, "release")
+        self.assertGreater(len(steps), 0, "release job must define steps")
+
+        checkout_idx = next(
+            (i for i, s in enumerate(steps) if "actions/checkout@" in _step_text(s)),
+            None,
+        )
+        download_idx = next(
+            (i for i, s in enumerate(steps) if "actions/download-artifact@" in _step_text(s)),
+            None,
+        )
+        self.assertIsNotNone(checkout_idx, "release job must checkout repository so install scripts exist")
+        self.assertIsNotNone(download_idx, "release job must download build artifacts")
+        self.assertLess(
+            checkout_idx,
+            download_idx,
+            "release job must run actions/checkout BEFORE actions/download-artifact so checkout does not wipe dist/",
+        )
+
+        stage_idx = next(
+            (
+                i
+                for i, s in enumerate(steps)
+                if "dist/install.sh" in _step_text(s)
+                and "dist/install.ps1" in _step_text(s)
+                and "action-gh-release" not in _step_text(s)
+            ),
+            None,
+        )
+        self.assertIsNotNone(stage_idx, "release job must stage install.sh and install.ps1 into dist/")
+        self.assertGreater(stage_idx, download_idx, "install scripts must be staged after download-artifact")
+
+        sha_idx = next(
+            (i for i, s in enumerate(steps) if "SHA256SUMS.txt" in _step_text(s) and "sha256sum" in _step_text(s)),
+            None,
+        )
+        self.assertIsNotNone(sha_idx, "release job must generate SHA256SUMS.txt")
+        self.assertGreater(sha_idx, stage_idx, "SHA256SUMS.txt must be generated after staging install scripts")
+        sha_text = _step_text(steps[sha_idx])
+        for asset in ("install.sh", "install.ps1"):
+            self.assertRegex(
+                sha_text,
+                rf"sha256sum[^\n]*\b{re.escape(asset)}\b",
+                f"SHA256SUMS.txt command must include {asset}",
+            )
+            self.assertRegex(
+                sha_text,
+                rf"test -f[^\n]*\b{re.escape(asset)}\b",
+                f"Generate SHA256SUMS.txt step must verify {asset} exists",
+            )
+
+        gh_release_steps = [s for s in steps if "softprops/action-gh-release@v2" in _step_text(s)]
+        self.assertEqual(len(gh_release_steps), 1, "Expected one softprops/action-gh-release@v2 step")
+        release_text = _step_text(gh_release_steps[0])
+        self.assertIn("dist/install.sh", release_text)
+        self.assertIn("dist/install.ps1", release_text)
+        self.assertIn("dist/SHA256SUMS.txt", release_text)
+
+    def test_ci_workflow_verifies_linux_and_windows_install_scripts(self):
+        self.assertTrue(CI_WORKFLOW.is_file(), f"Missing CI workflow: {CI_WORKFLOW}")
+
+        linux_steps = _load_job_steps(CI_WORKFLOW, "linux")
+        self.assertTrue(
+            any("bash -n install.sh" in _step_text(s) for s in linux_steps),
+            "linux CI job must validate install.sh with 'bash -n install.sh'",
+        )
+
+        windows_steps = _load_job_steps(CI_WORKFLOW, "windows")
+        build_idx = next(
+            (i for i, s in enumerate(windows_steps) if "cargo build --release -p swirl-windows" in _step_text(s)),
+            None,
+        )
+        ps_test_idx = next(
+            (
+                i
+                for i, s in enumerate(windows_steps)
+                if "powershell.exe" in _step_text(s) and "tools/tests/test_install_ps1.ps1" in _step_text(s)
+            ),
+            None,
+        )
+        self.assertIsNotNone(build_idx, "windows CI job must build swirl-windows release binary")
+        self.assertIsNotNone(
+            ps_test_idx,
+            "windows CI job must run tools/tests/test_install_ps1.ps1 with powershell.exe",
+        )
+        self.assertGreater(ps_test_idx, build_idx, "install.ps1 test must run after release binary build")
+        ps_test_text = _step_text(windows_steps[ps_test_idx])
+        self.assertIn("-BinaryPath target/release/swirl-wallpaper-win.exe", ps_test_text)
+        self.assertIn("-ExecutionPolicy Bypass", ps_test_text)
 
 
 if __name__ == "__main__":
