@@ -10,30 +10,37 @@ Grab the latest release for every platform from one link:
 
 **[GitHub Releases — Latest](https://github.com/MooZeKMZK/knpimi-wallpapers/releases/latest)**
 
-Each release includes `swirl-wallpaper-<tag>-linux-x86_64.tar.gz`, `swirl-wallpaper-<tag>-windows-x86_64.exe`, `swirl-wallpaper-<tag>-android15-arm64.apk`, and `SHA256SUMS.txt` for checksum verification.
+Each release includes `install.sh`, `install.ps1`, `swirl-wallpaper-<tag>-linux-x86_64.tar.gz`, `swirl-wallpaper-<tag>-windows-x86_64.exe`, `swirl-wallpaper-<tag>-android15-arm64.apk`, and `SHA256SUMS.txt` for checksum verification.
 
 ### Linux (`x86_64`)
 
-1. Download `swirl-wallpaper-*-linux-x86_64.tar.gz` and extract it:
+1. Install hands-off in one command (verifies the SHA-256 checksum against `SHA256SUMS.txt`, enables and starts the `systemd --user` service automatically, and preserves any existing `config.toml` on upgrade):
    ```bash
-   mkdir -p swirl-wallpaper
-   tar -xzf swirl-wallpaper-*-linux-x86_64.tar.gz -C swirl-wallpaper
-   cd swirl-wallpaper
-   ./install.sh --no-build
-   systemctl --user daemon-reload
-   systemctl --user enable --now swirl-wallpaper
+   curl -fsSL https://github.com/MooZeKMZK/knpimi-wallpapers/releases/latest/download/install.sh | bash
    ```
+   *(Prefer manual installation? Download and extract `swirl-wallpaper-*-linux-x86_64.tar.gz`, then run `./install.sh --no-build`.)*
 2. Use the system tray icon (StatusNotifierItem) or CLI to customize live:
    - `swirl-wallpaper settings` — open the graphical Settings window
    - `swirl-wallpaper set --preset cybersec --shape moire --lang en` — update config and reload immediately
    - `swirl-wallpaper show` — print the active TOML configuration
+3. To uninstall later (preserves `config.toml`):
+   ```bash
+   curl -fsSL https://github.com/MooZeKMZK/knpimi-wallpapers/releases/latest/download/install.sh | bash -s -- --uninstall
+   ```
 
 ### Windows (`x86_64`)
 
-1. Download the standalone `swirl-wallpaper-<tag>-windows-x86_64.exe` and run it (optionally rename it to `swirl-wallpaper.exe` for convenience).
-   - Because this club release is not code-signed, Windows SmartScreen may show a warning: click **More info → Run anyway**.
-2. Use the system tray icon to switch presets/shapes/branding/FPS, open the **Settings** window, or toggle **Start with Windows**.
-3. You can also manage settings from a terminal with the downloaded executable (e.g. `.\swirl-wallpaper-<tag>-windows-x86_64.exe set`, `.\swirl-wallpaper-<tag>-windows-x86_64.exe show`, and `.\swirl-wallpaper-<tag>-windows-x86_64.exe settings`, or `.\swirl-wallpaper.exe ...` if renamed; local source builds produce `swirl-wallpaper-win.exe`).
+1. Install hands-off in PowerShell with one command (verifies the SHA-256 checksum against `SHA256SUMS.txt`, installs to `%LOCALAPPDATA%\Programs\swirl-wallpaper`, adds `swirl-wallpaper` to your user `PATH`, creates a Start Menu shortcut and **Installed Apps** entry, enables **Start with Windows**, and launches immediately):
+   ```powershell
+   irm https://github.com/MooZeKMZK/knpimi-wallpapers/releases/latest/download/install.ps1 | iex
+   ```
+   - Because this club release is not code-signed, Windows SmartScreen may show a warning on first run: click **More info → Run anyway**.
+   - *(Manual fallback: the standalone portable `swirl-wallpaper-<tag>-windows-x86_64.exe` remains available on GitHub Releases if you prefer running without installing.)*
+2. Use the system tray icon to switch presets/shapes/branding/FPS, open the **Settings** window, or toggle **Start with Windows**, or manage settings from a terminal:
+   - `swirl-wallpaper settings` — open the graphical Settings window
+   - `swirl-wallpaper set --preset cybersec --shape moire --lang en` — update config and reload immediately
+   - `swirl-wallpaper show` — print the active TOML configuration
+3. To uninstall later, remove **Swirl Wallpaper** via Windows Settings → **Installed Apps** → **Swirl Wallpaper**, or run `%LOCALAPPDATA%\Programs\swirl-wallpaper\uninstall.ps1` (pass `-Purge` to also remove saved configuration).
 
 ### Android 15+ (`arm64-v8a`)
 
@@ -194,7 +201,11 @@ Build from source on Windows:
 cargo build --release -p swirl-windows
 ```
 
-The compiled executable is written to `target/release/swirl-wallpaper-win.exe`.
+The compiled executable is written to `target/release/swirl-wallpaper-win.exe`. You can also install a local source build using:
+
+```powershell
+.\install.ps1 -BinaryPath target\release\swirl-wallpaper-win.exe
+```
 
 ---
 
@@ -229,7 +240,8 @@ docs/screenshots/          Runtime animated shape GIFs & desktop (16:9) / mobile
 shaders/swirl_core.glsl    Canonical 6-shape heightfield + Bayer4 + logo composite math
 shaders/atlas_layout.json  Generated atlas slot UVs and intrinsic aspect ratios
 tools/                     Atlas builder, dual-target shader emitter + Python unit tests
-install.sh                 Single-package Linux installer / uninstaller
+install.sh                 Hands-off Linux installer / uninstaller (remote or source build)
+install.ps1                Hands-off Windows installer / uninstaller (remote or local binary)
 ```
 
 Regenerate assets/shaders and run the full test suite:

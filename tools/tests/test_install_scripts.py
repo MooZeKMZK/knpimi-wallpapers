@@ -8,6 +8,7 @@ except ImportError:  # pragma: no cover - optional in minimal Python environment
     yaml = None
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+README_PATH = REPO_ROOT / "README.md"
 INSTALL_PS1 = REPO_ROOT / "install.ps1"
 TEST_INSTALL_PS1 = REPO_ROOT / "tools" / "tests" / "test_install_ps1.ps1"
 RELEASE_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "release.yml"
@@ -282,6 +283,35 @@ class TestWorkflowContracts(unittest.TestCase):
         ps_test_text = _step_text(windows_steps[ps_test_idx])
         self.assertIn("-BinaryPath target/release/swirl-wallpaper-win.exe", ps_test_text)
         self.assertIn("-ExecutionPolicy Bypass", ps_test_text)
+
+
+class TestReadmeInstallDocs(unittest.TestCase):
+    def test_readme_documents_linux_and_windows_one_liners_and_uninstall(self):
+        self.assertTrue(README_PATH.is_file(), f"Missing README.md: {README_PATH}")
+        content = README_PATH.read_text(encoding="utf-8")
+
+        required_strings = [
+            "curl -fsSL https://github.com/MooZeKMZK/knpimi-wallpapers/releases/latest/download/install.sh | bash",
+            "curl -fsSL https://github.com/MooZeKMZK/knpimi-wallpapers/releases/latest/download/install.sh | bash -s -- --uninstall",
+            "irm https://github.com/MooZeKMZK/knpimi-wallpapers/releases/latest/download/install.ps1 | iex",
+            r"%LOCALAPPDATA%\Programs\swirl-wallpaper",
+            r"%LOCALAPPDATA%\Programs\swirl-wallpaper\uninstall.ps1",
+            "Installed Apps",
+            "uninstall.ps1",
+            "--uninstall",
+            r".\install.ps1 -BinaryPath target\release\swirl-wallpaper-win.exe",
+        ]
+        for expected in required_strings:
+            self.assertIn(expected, content, f"README.md missing {expected!r}")
+
+        layout_match = re.search(
+            r"^## Repository Layout & Verification\s*\n+```text\n(?P<tree>.*?)\n```",
+            content,
+            flags=re.MULTILINE | re.DOTALL,
+        )
+        self.assertIsNotNone(layout_match, "README.md must keep the Repository Layout code block")
+        self.assertIn("install.ps1", layout_match.group("tree"))
+        self.assertIn("install.sh", layout_match.group("tree"))
 
 
 if __name__ == "__main__":
