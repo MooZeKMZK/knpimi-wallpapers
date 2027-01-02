@@ -133,6 +133,7 @@ jobs:
     name: Build Android 15+ release APK
     needs: prepare
     runs-on: ubuntu-latest
+    environment: env
     env:
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
     steps:
