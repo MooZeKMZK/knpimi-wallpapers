@@ -1,0 +1,15 @@
+[package]
+name = "swirl-android"
+version.workspace = true
+edition.workspace = true
+description = "Native Android 15+ JNI library for universal dithered swirl live wallpaper"
+
+[lib]
+name = "swirl_android"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+glow = "0.17"
+jni = "0.21"
+khronos-egl = { version = "6", features = ["dynamic"] }
+swirl-core = { path = "../swirl-core" }

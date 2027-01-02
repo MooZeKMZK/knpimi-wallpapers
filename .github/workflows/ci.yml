@@ -1,0 +1,168 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux (tests, clippy, EGL parity)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Linux build and headless EGL test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 \
+            libgles2 \
+            libgl1-mesa-dri \
+            libegl1-mesa-dev \
+            libgles2-mesa-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxkbcommon-dev \
+            glslang-tools \
+            python3-pil
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo dependencies and build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run Python tooling tests
+        run: python3 -m unittest discover -s tools/tests -v
+
+      - name: Run Rust workspace tests (with software EGL)
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: cargo test --workspace
+
+      - name: Run Clippy on workspace
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+  windows:
+    name: Windows (tests, clippy, release build)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo dependencies and build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run Windows crate tests
+        run: cargo test -p swirl-core -p swirl-desktop-ui -p swirl-windows
+
+      - name: Run Clippy on swirl-windows
+        run: cargo clippy -p swirl-windows --all-targets -- -D warnings
+
+      - name: Build swirl-windows release binary
+        run: cargo build --release -p swirl-windows
+
+  android:
+    name: Android 15+ (arm64-v8a, 16 KB align, Gradle debug)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Install Android SDK 35 and NDK r28
+        run: |
+          ANDROID_SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          if [[ -x "${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" ]]; then
+            SDKMANAGER="${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SDKMANAGER="$(find "${ANDROID_SDK_ROOT}/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | sort -V | tail -n1)"
+          fi
+          if [[ -z "${SDKMANAGER}" || ! -x "${SDKMANAGER}" ]]; then
+            echo "ERROR: sdkmanager not found under ${ANDROID_SDK_ROOT}/cmdline-tools" >&2
+            exit 1
+          fi
+          echo "Using sdkmanager: ${SDKMANAGER}"
+          echo "ANDROID_HOME=${ANDROID_SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "$(dirname "${SDKMANAGER}")" >> "${GITHUB_PATH}"
+          { yes || true; } | "${SDKMANAGER}" --licenses > /dev/null
+          NDK_PKG="$("${SDKMANAGER}" --list 2>/dev/null | awk '{print $1}' | grep -E '^ndk;28\.[0-9]+\.[0-9]+$' | sort -uV | tail -n1)"
+          if [[ -z "${NDK_PKG}" ]]; then
+            echo "ERROR: No Android NDK r28 package found in sdkmanager" >&2
+            exit 1
+          fi
+          echo "Installing ${NDK_PKG}"
+          "${SDKMANAGER}" "platforms;android-35" "build-tools;35.0.0" "${NDK_PKG}"
+          NDK_VER="${NDK_PKG#ndk;}"
+          echo "ANDROID_NDK=${ANDROID_SDK_ROOT}/ndk/${NDK_VER}" >> "${GITHUB_ENV}"
+          echo "ANDROID_NDK_HOME=${ANDROID_SDK_ROOT}/ndk/${NDK_VER}" >> "${GITHUB_ENV}"
+          echo "ANDROID_NDK_ROOT=${ANDROID_SDK_ROOT}/ndk/${NDK_VER}" >> "${GITHUB_ENV}"
+
+      - name: Install Rust toolchain for Android arm64
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Cache Cargo dependencies and build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: android-arm64
+
+      - name: Build native Android library (arm64-v8a, API 35)
+        run: cargo ndk -t arm64-v8a --platform 35 -o android/app/src/main/jniLibs build --release -p swirl-android
+
+      - name: Verify 16 KB ELF LOAD segment alignment (readelf -l)
+        run: |
+          SO="android/app/src/main/jniLibs/arm64-v8a/libswirl_android.so"
+          test -f "${SO}"
+          readelf -lW "${SO}" | python3 -c '
+          import sys
+          text = sys.stdin.read()
+          print(text)
+          aligns = []
+          for line in text.splitlines():
+              parts = line.split()
+              if parts and parts[0] == "LOAD":
+                  aligns.append(int(parts[-1], 16))
+          if not aligns:
+              raise SystemExit("ERROR: no LOAD segments found in libswirl_android.so")
+          bad = [hex(a) for a in aligns if a < 0x4000 or a % 0x4000 != 0]
+          if bad:
+              raise SystemExit(f"ERROR: LOAD segments not 16 KB (0x4000) aligned: {bad}")
+          print("16 KB alignment OK:", [hex(a) for a in aligns])
+          '
+
+      - name: Run Android unit tests and assemble debug APK
+        run: gradle -p android testDebugUnitTest assembleDebug

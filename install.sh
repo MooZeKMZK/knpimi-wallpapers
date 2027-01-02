@@ -120,22 +120,40 @@ if [[ "${UNINSTALL}" -eq 1 ]]; then
     exit 0
 fi
 
-MANIFEST="${SCRIPT_DIR}/linux-runner/Cargo.toml"
-SERVICE_SRC="${SCRIPT_DIR}/linux-runner/systemd/swirl-wallpaper.service"
-EXAMPLE_CFG="${SCRIPT_DIR}/linux-runner/config.example.toml"
+MANIFEST="${SCRIPT_DIR}/Cargo.toml"
+if [[ -f "${SCRIPT_DIR}/crates/swirl-linux/systemd/swirl-wallpaper.service" ]]; then
+    SERVICE_SRC="${SCRIPT_DIR}/crates/swirl-linux/systemd/swirl-wallpaper.service"
+else
+    SERVICE_SRC="${SCRIPT_DIR}/swirl-wallpaper.service"
+fi
+if [[ -f "${SCRIPT_DIR}/crates/swirl-linux/config.example.toml" ]]; then
+    EXAMPLE_CFG="${SCRIPT_DIR}/crates/swirl-linux/config.example.toml"
+else
+    EXAMPLE_CFG="${SCRIPT_DIR}/config.example.toml"
+fi
+
+if [[ ! -f "${SERVICE_SRC}" ]]; then
+    echo "install.sh: error: systemd unit template not found (${SERVICE_SRC})" >&2
+    exit 1
+fi
+if [[ ! -f "${EXAMPLE_CFG}" ]]; then
+    echo "install.sh: error: example config not found (${EXAMPLE_CFG})" >&2
+    exit 1
+fi
 
 if [[ "${NO_BUILD}" -eq 0 ]]; then
-    cargo build --release --manifest-path "${MANIFEST}"
+    cargo build --release --manifest-path "${MANIFEST}" -p swirl-linux
     if [[ -n "${CARGO_TARGET_DIR:-}" && -x "${CARGO_TARGET_DIR}/release/swirl-wallpaper" ]]; then
         BIN_SRC="${CARGO_TARGET_DIR}/release/swirl-wallpaper"
     else
-        BIN_SRC="${SCRIPT_DIR}/linux-runner/target/release/swirl-wallpaper"
+        BIN_SRC="${SCRIPT_DIR}/target/release/swirl-wallpaper"
     fi
 else
     BIN_SRC=""
     for candidate in \
-        "${SCRIPT_DIR}/linux-runner/target/release/swirl-wallpaper" \
-        "${SCRIPT_DIR}/linux-runner/target/debug/swirl-wallpaper" \
+        "${SCRIPT_DIR}/target/release/swirl-wallpaper" \
+        "${SCRIPT_DIR}/target/debug/swirl-wallpaper" \
+        "${SCRIPT_DIR}/swirl-wallpaper" \
         "${CARGO_TARGET_DIR:+${CARGO_TARGET_DIR}/release/swirl-wallpaper}" \
         "${CARGO_TARGET_DIR:+${CARGO_TARGET_DIR}/debug/swirl-wallpaper}"; do
         if [[ -n "${candidate}" && -x "${candidate}" ]]; then

@@ -1,5 +1,5 @@
 // Canonical swirl + monochrome logo compositing core.
-// Shared between Linux GLES 3.00 and Wallpaper Engine (HLSL / Android GLES 3.0).
+// Shared between GLES 3.00 (Linux / Android) and Desktop GL 3.30 Core (Windows).
 // Required target preamble macros:
 //   SWIRL_FRAC(x), SWIRL_ATAN2(y, x), SWIRL_CAST2(x), SWIRL_CAST3(x), SWIRL_CAST4(x),
 //   SWIRL_SAMPLE_ATLAS(uv), SWIRL_SAMPLE_ATLAS_LOD(uv, lod), SWIRL_ATLAS_SIZE

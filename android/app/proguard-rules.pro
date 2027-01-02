@@ -1,0 +1,1 @@
+-keep class pl.knpimi.swirl.NativeBridge { *; }
