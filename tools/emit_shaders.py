@@ -17,9 +17,7 @@ def _build_vert(version_line: str, include_precision: bool) -> str:
         f"{version_line}\n"
         + GENERATED_HEADER
         + precision_block
-        + """out vec2 v_uv;
-
-void main() {
+        + """void main() {
     vec2 pos;
     if (gl_VertexID == 0) {
         pos = vec2(-1.0, -1.0);
@@ -29,8 +27,6 @@ void main() {
         pos = vec2(-1.0, 3.0);
     }
     gl_Position = vec4(pos, 0.0, 1.0);
-    // Top-down normalized UV: (0, 0) at top-left, (1, 1) at bottom-right.
-    v_uv = vec2(pos.x * 0.5 + 0.5, 0.5 - pos.y * 0.5);
 }
 """
     )
@@ -80,8 +76,7 @@ def _build_frag(
         f"{version_line}\n"
         + GENERATED_HEADER
         + precision_block
-        + f"""in vec2 v_uv;
-out vec4 fragColor;
+        + f"""out vec4 fragColor;
 
 uniform vec2 u_resolution;
 uniform float u_time;
@@ -112,10 +107,14 @@ uniform int u_logo_pixelated;
     )
     epilogue = """
 void main() {
+    // Compute top-down pixel-center UVs directly from gl_FragCoord so software and hardware
+    // rasterizers agree bit-for-bit on virtual pixel cell boundaries without varying drift.
+    vec2 safeRes = max(u_resolution, vec2(1.0));
+    vec2 topDownUv = vec2(gl_FragCoord.x, safeRes.y - gl_FragCoord.y) / safeRes;
     vec2 snappedUv = vec2(0.0, 0.0);
     vec2 vRes = vec2(96.0, 96.0);
     vec3 col = evalSwirl(
-        v_uv,
+        topDownUv,
         u_resolution,
         u_time,
         u_pixel_size,
@@ -130,7 +129,7 @@ void main() {
     );
     col = compositeLogo(
         col,
-        v_uv,
+        topDownUv,
         snappedUv,
         u_resolution,
         vRes,

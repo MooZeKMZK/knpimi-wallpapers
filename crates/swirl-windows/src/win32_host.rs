@@ -691,7 +691,6 @@ pub fn run_wallpaper(
                         }
                     }
                     Ok(Some(TrayAction::Quit)) => {
-                        events.running = false;
                         break;
                     }
                     Ok(None) => {}

@@ -3,7 +3,6 @@
 precision highp float;
 precision highp int;
 
-in vec2 v_uv;
 out vec4 fragColor;
 
 uniform vec2 u_resolution;
@@ -465,10 +464,14 @@ vec3 compositeLogo(
 }
 
 void main() {
+    // Compute top-down pixel-center UVs directly from gl_FragCoord so software and hardware
+    // rasterizers agree bit-for-bit on virtual pixel cell boundaries without varying drift.
+    vec2 safeRes = max(u_resolution, vec2(1.0));
+    vec2 topDownUv = vec2(gl_FragCoord.x, safeRes.y - gl_FragCoord.y) / safeRes;
     vec2 snappedUv = vec2(0.0, 0.0);
     vec2 vRes = vec2(96.0, 96.0);
     vec3 col = evalSwirl(
-        v_uv,
+        topDownUv,
         u_resolution,
         u_time,
         u_pixel_size,
@@ -483,7 +486,7 @@ void main() {
     );
     col = compositeLogo(
         col,
-        v_uv,
+        topDownUv,
         snappedUv,
         u_resolution,
         vRes,

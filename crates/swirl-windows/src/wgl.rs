@@ -4,7 +4,7 @@ use std::ffi::CString;
 use std::mem::{size_of, transmute};
 use swirl_core::gl_renderer::{GlRenderer, RenderParams, ShaderProfile};
 use windows::core::{s, w, PCSTR, PCWSTR};
-use windows::Win32::Foundation::{FreeLibrary, HINSTANCE, HMODULE, HWND};
+use windows::Win32::Foundation::{FreeLibrary, HINSTANCE, HMODULE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{GetDC, ReleaseDC, HDC};
 use windows::Win32::Graphics::OpenGL::{
     wglCreateContext, wglDeleteContext, wglGetProcAddress, wglMakeCurrent, ChoosePixelFormat,
@@ -79,6 +79,15 @@ fn describe_pixel_format_or_basic(hdc: HDC, pixel_format: i32) -> PIXELFORMATDES
     }
 }
 
+unsafe extern "system" fn dummy_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
 fn load_wgl_extensions() -> Result<WglExtensions, String> {
     let hmodule = unsafe { GetModuleHandleW(PCWSTR::null()) }
         .map_err(|e| format!("GetModuleHandleW failed: {e}"))?;
@@ -88,7 +97,7 @@ fn load_wgl_extensions() -> Result<WglExtensions, String> {
     let wc = WNDCLASSEXW {
         cbSize: size_of::<WNDCLASSEXW>() as u32,
         style: CS_OWNDC,
-        lpfnWndProc: Some(DefWindowProcW),
+        lpfnWndProc: Some(dummy_wnd_proc),
         hInstance: hinstance,
         lpszClassName: class_name,
         ..Default::default()

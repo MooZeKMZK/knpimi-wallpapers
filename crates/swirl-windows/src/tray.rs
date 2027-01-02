@@ -122,7 +122,7 @@ fn create_hicon_from_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<HICON,
         dst_px[3] = src_px[3];
     }
 
-    let mask_stride = ((width + 15) / 16) * 2;
+    let mask_stride = width.div_ceil(16) * 2;
     let mask_bytes = vec![0u8; (mask_stride * height) as usize];
     let hbm_mask = unsafe {
         CreateBitmap(
