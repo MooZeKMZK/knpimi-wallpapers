@@ -107,7 +107,7 @@ function Stop-SwirlWallpaperDaemon {
     $fullTargetPath = [System.IO.Path]::GetFullPath($TargetExePath)
     $trackedPids = New-Object 'System.Collections.Generic.HashSet[int]'
 
-    $hwnd = [SwirlWallpaper.NativeMethods]::FindWindowW($controlWindowClass, $null)
+    $hwnd = [SwirlWallpaper.NativeMethods]::FindWindowW($controlWindowClass, [NullString]::Value)
     if ($hwnd -ne [IntPtr]::Zero) {
         [uint32]$windowPid = 0
         [void][SwirlWallpaper.NativeMethods]::GetWindowThreadProcessId($hwnd, [ref]$windowPid)
@@ -186,6 +186,35 @@ function Stop-SwirlWallpaperDaemon {
     }
 }
 
+function Update-SwirlPathString {
+    param(
+        [string]$PathValue,
+        [string]$Dir,
+        [bool]$Add
+    )
+    $normalizedTarget = $Dir.Trim().TrimEnd('\')
+    $segments = New-Object 'System.Collections.Generic.List[string]'
+    $found = $false
+    foreach ($part in ($PathValue -split ';')) {
+        if ([string]::IsNullOrWhiteSpace($part)) {
+            continue
+        }
+        $normalizedPart = $part.Trim().TrimEnd('\')
+        if ([string]::Equals($normalizedPart, $normalizedTarget, [System.StringComparison]::OrdinalIgnoreCase)) {
+            if ($Add -and -not $found) {
+                $segments.Add($part)
+                $found = $true
+            }
+            continue
+        }
+        $segments.Add($part)
+    }
+    if ($Add -and -not $found) {
+        $segments.Add($Dir)
+    }
+    return ($segments.ToArray() -join ';')
+}
+
 function Update-UserPath {
     param(
         [string]$Dir,
@@ -194,81 +223,41 @@ function Update-UserPath {
     Initialize-SwirlNativeMethods
 
     $envKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
-    if ($null -eq $envKey) {
+    if ($null -eq $envKey -and $Add) {
         $envKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
     }
 
     $changedRegistry = $false
-    try {
-        $valueNames = @($envKey.GetValueNames())
-        $hasPathValue = $valueNames -contains 'Path'
-        $rawPath = [string]$envKey.GetValue(
-            'Path',
-            '',
-            [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames
-        )
-        $valueKind = [Microsoft.Win32.RegistryValueKind]::ExpandString
-        if ($hasPathValue) {
-            $existingKind = $envKey.GetValueKind('Path')
-            if ($existingKind -eq [Microsoft.Win32.RegistryValueKind]::String -and $rawPath -notmatch '%') {
-                $valueKind = [Microsoft.Win32.RegistryValueKind]::String
-            }
-        }
-
-        $normalizedTarget = $Dir.Trim().TrimEnd('\')
-        $segments = New-Object 'System.Collections.Generic.List[string]'
-        $found = $false
-        foreach ($part in ($rawPath -split ';')) {
-            if ([string]::IsNullOrWhiteSpace($part)) {
-                continue
-            }
-            $normalizedPart = $part.Trim().TrimEnd('\')
-            if ([string]::Equals($normalizedPart, $normalizedTarget, [System.StringComparison]::OrdinalIgnoreCase)) {
-                if ($Add -and -not $found) {
-                    $segments.Add($part)
-                    $found = $true
+    if ($null -ne $envKey) {
+        try {
+            $valueNames = @($envKey.GetValueNames())
+            $hasPathValue = $valueNames -contains 'Path'
+            if ($Add -or $hasPathValue) {
+                $rawPath = [string]$envKey.GetValue(
+                    'Path',
+                    '',
+                    [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames
+                )
+                $valueKind = [Microsoft.Win32.RegistryValueKind]::ExpandString
+                if ($hasPathValue) {
+                    $existingKind = $envKey.GetValueKind('Path')
+                    if ($existingKind -eq [Microsoft.Win32.RegistryValueKind]::String -and $rawPath -notmatch '%') {
+                        $valueKind = [Microsoft.Win32.RegistryValueKind]::String
+                    }
                 }
-                continue
-            }
-            $segments.Add($part)
-        }
-        if ($Add -and -not $found) {
-            $segments.Add($Dir)
-        }
 
-        $newRawPath = $segments.ToArray() -join ';'
-        if ($newRawPath -cne $rawPath) {
-            $envKey.SetValue('Path', $newRawPath, $valueKind)
-            $changedRegistry = $true
-        }
-    } finally {
-        if ($null -ne $envKey) {
+                $newRawPath = Update-SwirlPathString -PathValue $rawPath -Dir $Dir -Add $Add
+                if ($newRawPath -cne $rawPath) {
+                    $envKey.SetValue('Path', $newRawPath, $valueKind)
+                    $changedRegistry = $true
+                }
+            }
+        } finally {
             $envKey.Close()
         }
     }
 
-    $currentProcessPath = [string]$env:PATH
-    $normalizedTargetProc = $Dir.Trim().TrimEnd('\')
-    $procSegments = New-Object 'System.Collections.Generic.List[string]'
-    $foundProc = $false
-    foreach ($part in ($currentProcessPath -split ';')) {
-        if ([string]::IsNullOrWhiteSpace($part)) {
-            continue
-        }
-        $normalizedPart = $part.Trim().TrimEnd('\')
-        if ([string]::Equals($normalizedPart, $normalizedTargetProc, [System.StringComparison]::OrdinalIgnoreCase)) {
-            if ($Add -and -not $foundProc) {
-                $procSegments.Add($part)
-                $foundProc = $true
-            }
-            continue
-        }
-        $procSegments.Add($part)
-    }
-    if ($Add -and -not $foundProc) {
-        $procSegments.Add($Dir)
-    }
-    $env:PATH = $procSegments.ToArray() -join ';'
+    $env:PATH = Update-SwirlPathString -PathValue ([string]$env:PATH) -Dir $Dir -Add $Add
 
     if ($changedRegistry) {
         [UIntPtr]$broadcastResult = [UIntPtr]::Zero
@@ -374,92 +363,26 @@ Set-StrictMode -Version Latest
 `$ShortcutPath = '$escapedShortcutPath'
 "@
 
-    $nativeBlock = "if (-not ('SwirlWallpaper.NativeMethods' -as [type])) {`r`n    Add-Type -TypeDefinition @'`r`n" + (Get-SwirlNativeMethodsSource) + "`r`n'@`r`n}`r`n"
+    $helperNames = @(
+        'Get-SwirlNativeMethodsSource',
+        'Initialize-SwirlNativeMethods',
+        'Stop-SwirlWallpaperDaemon',
+        'Update-SwirlPathString',
+        'Update-UserPath'
+    )
+    $helperDefs = foreach ($fnName in $helperNames) {
+        $fnInfo = Get-Item -LiteralPath "Function:\$fnName"
+        "function $fnName {`r`n$($fnInfo.Definition)`r`n}"
+    }
+    $helpersBlock = $helperDefs -join "`r`n`r`n"
 
     $body = @'
 $ExePath = Join-Path $InstallDir 'swirl-wallpaper.exe'
-$ControlWindowClass = 'SwirlWallpaperControlClass'
 $RunRegSubKey = 'Software\Microsoft\Windows\CurrentVersion\Run'
 $RunValueName = 'SwirlWallpaper'
 $UninstallRegPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SwirlWallpaper'
 
-__NATIVE_METHODS_BLOCK__
-
-$fullTargetPath = [System.IO.Path]::GetFullPath($ExePath)
-$trackedPids = New-Object 'System.Collections.Generic.HashSet[int]'
-
-$hwnd = [SwirlWallpaper.NativeMethods]::FindWindowW($ControlWindowClass, $null)
-if ($hwnd -ne [IntPtr]::Zero) {
-    [uint32]$windowPid = 0
-    [void][SwirlWallpaper.NativeMethods]::GetWindowThreadProcessId($hwnd, [ref]$windowPid)
-    if ($windowPid -gt 0) {
-        [void]$trackedPids.Add([int]$windowPid)
-    }
-    [void][SwirlWallpaper.NativeMethods]::PostMessageW(
-        $hwnd,
-        [SwirlWallpaper.NativeMethods]::WM_CLOSE,
-        [IntPtr]::Zero,
-        [IntPtr]::Zero
-    )
-}
-
-$namedProcs = @(Get-Process -Name 'swirl-wallpaper' -ErrorAction SilentlyContinue)
-foreach ($proc in $namedProcs) {
-    $fullProcPath = $null
-    try {
-        if (-not [string]::IsNullOrEmpty($proc.Path)) {
-            $fullProcPath = [System.IO.Path]::GetFullPath($proc.Path)
-        }
-    } catch {
-        $fullProcPath = $null
-    }
-    if (-not [string]::IsNullOrEmpty($fullProcPath) -and [string]::Equals($fullProcPath, $fullTargetPath, [System.StringComparison]::OrdinalIgnoreCase)) {
-        [void]$trackedPids.Add($proc.Id)
-    }
-}
-
-if ($trackedPids.Count -gt 0) {
-    $deadline = [DateTime]::UtcNow.AddMilliseconds(3000)
-    while ([DateTime]::UtcNow -lt $deadline) {
-        $aliveCount = 0
-        foreach ($procId in $trackedPids) {
-            if ($null -ne (Get-Process -Id $procId -ErrorAction SilentlyContinue)) {
-                $aliveCount++
-            }
-        }
-        if ($aliveCount -eq 0) {
-            break
-        }
-        Start-Sleep -Milliseconds 100
-    }
-
-    $forceStopped = $false
-    foreach ($procId in $trackedPids) {
-        if ($null -ne (Get-Process -Id $procId -ErrorAction SilentlyContinue)) {
-            try {
-                Stop-Process -Id $procId -Force -ErrorAction Stop
-                $forceStopped = $true
-            } catch {
-                # Process may have exited between check and Stop-Process.
-            }
-        }
-    }
-    if ($forceStopped) {
-        $killDeadline = [DateTime]::UtcNow.AddMilliseconds(1000)
-        while ([DateTime]::UtcNow -lt $killDeadline) {
-            $remaining = 0
-            foreach ($procId in $trackedPids) {
-                if ($null -ne (Get-Process -Id $procId -ErrorAction SilentlyContinue)) {
-                    $remaining++
-                }
-            }
-            if ($remaining -eq 0) {
-                break
-            }
-            Start-Sleep -Milliseconds 50
-        }
-    }
-}
+Stop-SwirlWallpaperDaemon -TargetExePath $ExePath
 
 $runKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($RunRegSubKey, $true)
 if ($null -ne $runKey) {
@@ -480,73 +403,7 @@ if (Test-Path -LiteralPath $ShortcutPath) {
     Remove-Item -LiteralPath $ShortcutPath -Force
 }
 
-$envKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
-$changedPath = $false
-if ($null -ne $envKey) {
-    try {
-        $valueNames = @($envKey.GetValueNames())
-        if ($valueNames -contains 'Path') {
-            $rawPath = [string]$envKey.GetValue(
-                'Path',
-                '',
-                [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames
-            )
-            $valueKind = [Microsoft.Win32.RegistryValueKind]::ExpandString
-            $existingKind = $envKey.GetValueKind('Path')
-            if ($existingKind -eq [Microsoft.Win32.RegistryValueKind]::String -and $rawPath -notmatch '%') {
-                $valueKind = [Microsoft.Win32.RegistryValueKind]::String
-            }
-
-            $normalizedTarget = $InstallDir.Trim().TrimEnd('\')
-            $segments = New-Object 'System.Collections.Generic.List[string]'
-            foreach ($part in ($rawPath -split ';')) {
-                if ([string]::IsNullOrWhiteSpace($part)) {
-                    continue
-                }
-                $normalizedPart = $part.Trim().TrimEnd('\')
-                if ([string]::Equals($normalizedPart, $normalizedTarget, [System.StringComparison]::OrdinalIgnoreCase)) {
-                    continue
-                }
-                $segments.Add($part)
-            }
-
-            $newRawPath = $segments.ToArray() -join ';'
-            if ($newRawPath -cne $rawPath) {
-                $envKey.SetValue('Path', $newRawPath, $valueKind)
-                $changedPath = $true
-            }
-        }
-    } finally {
-        $envKey.Close()
-    }
-}
-
-$normalizedTargetProc = $InstallDir.Trim().TrimEnd('\')
-$procSegments = New-Object 'System.Collections.Generic.List[string]'
-foreach ($part in ([string]$env:PATH -split ';')) {
-    if ([string]::IsNullOrWhiteSpace($part)) {
-        continue
-    }
-    $normalizedPart = $part.Trim().TrimEnd('\')
-    if ([string]::Equals($normalizedPart, $normalizedTargetProc, [System.StringComparison]::OrdinalIgnoreCase)) {
-        continue
-    }
-    $procSegments.Add($part)
-}
-$env:PATH = $procSegments.ToArray() -join ';'
-
-if ($changedPath) {
-    [UIntPtr]$broadcastResult = [UIntPtr]::Zero
-    [void][SwirlWallpaper.NativeMethods]::SendMessageTimeoutW(
-        [SwirlWallpaper.NativeMethods]::HWND_BROADCAST,
-        [SwirlWallpaper.NativeMethods]::WM_SETTINGCHANGE,
-        [UIntPtr]::Zero,
-        'Environment',
-        [SwirlWallpaper.NativeMethods]::SMTO_ABORTIFHUNG,
-        2000,
-        [ref]$broadcastResult
-    )
-}
+Update-UserPath -Dir $InstallDir -Add $false
 
 if (-not [string]::IsNullOrWhiteSpace($env:TEMP) -and (Test-Path -LiteralPath $env:TEMP)) {
     Set-Location -LiteralPath $env:TEMP
@@ -591,8 +448,7 @@ if ($Purge) {
 Write-Host 'swirl-wallpaper has been uninstalled.'
 '@
 
-    $renderedBody = $body.Replace('__NATIVE_METHODS_BLOCK__', $nativeBlock)
-    return ($header + "`r`n" + $renderedBody)
+    return ($header + "`r`n`r`n" + $helpersBlock + "`r`n`r`n" + $body)
 }
 
 function Write-UninstallScript {

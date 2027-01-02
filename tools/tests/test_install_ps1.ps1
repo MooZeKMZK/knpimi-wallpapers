@@ -69,7 +69,7 @@ function Get-RegistryKeySnapshot {
     param([string]$SubKey)
     $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($SubKey, $false)
     if ($null -eq $key) {
-        return @{ Exists = $false; Values = @() }
+        return @{ Exists = $false; Entries = @() }
     }
     try {
         $entries = New-Object 'System.Collections.Generic.List[hashtable]'
@@ -78,7 +78,7 @@ function Get-RegistryKeySnapshot {
             $kind = $key.GetValueKind($name)
             $entries.Add(@{ Name = $name; Value = $val; Kind = $kind })
         }
-        return @{ Exists = $true; Values = $entries.ToArray() }
+        return @{ Exists = $true; Entries = $entries.ToArray() }
     } finally {
         $key.Close()
     }
@@ -96,7 +96,7 @@ function Restore-RegistryKeySnapshot {
     if ($Snapshot.Exists) {
         $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($SubKey)
         try {
-            foreach ($entry in @($Snapshot.Values)) {
+            foreach ($entry in @($Snapshot.Entries)) {
                 $key.SetValue($entry.Name, $entry.Value, $entry.Kind)
             }
         } finally {

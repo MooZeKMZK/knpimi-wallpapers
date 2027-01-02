@@ -84,6 +84,18 @@ class TestInstallPs1Contracts(unittest.TestCase):
         # Never call the GitHub REST API (avoid rate limits).
         self.assertNotIn("api.github.com", content)
 
+        # FindWindowW must pass [NullString]::Value (not $null, which coerces to "" in PowerShell).
+        self.assertRegex(content, r"FindWindowW\([^)]*\[NullString\]::Value\)")
+        self.assertNotRegex(content, r"FindWindowW\([^)]*\$null\b")
+
+        # Keep daemon-stop and PATH logic single-sourced and emitted into uninstall.ps1.
+        self.assertIn("function Update-SwirlPathString", content)
+        self.assertIn("Function:\\$fnName", content)
+        self.assertEqual(content.count("FindWindowW("), 2)
+        self.assertEqual(content.count("DoNotExpandEnvironmentNames"), 1)
+        self.assertEqual(content.count("WM_SETTINGCHANGE"), 2)
+        self.assertEqual(content.count("Update-SwirlPathString -PathValue"), 2)
+
     def test_install_ps1_test_runner_exists(self):
         self.assertTrue(TEST_INSTALL_PS1.is_file(), f"Missing Windows test runner: {TEST_INSTALL_PS1}")
         content = TEST_INSTALL_PS1.read_text(encoding="utf-8")
@@ -105,6 +117,9 @@ class TestInstallPs1Contracts(unittest.TestCase):
             2,
             "test_install_ps1.ps1 must exercise repeated-session install",
         )
+        # Hashtable.Values shadows a 'Values' key; snapshot must use 'Entries'.
+        self.assertNotIn("$Snapshot.Values", content)
+        self.assertIn("$Snapshot.Entries", content)
 
 
 if __name__ == "__main__":
